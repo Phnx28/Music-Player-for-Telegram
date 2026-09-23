@@ -228,6 +228,37 @@ class LayoutTests(unittest.TestCase):
             )
         if path.endswith("/audio"):
             return route.fulfill(status=200, content_type="audio/wav", body=b"")
+        if path.startswith("/api/tracks/") and path.count("/") == 3:
+            # Deep-link restoration fetches one track by key; keys carry colons, so the
+            # path segment must be unquoted before the lookup.
+            key = unquote(path.split("/")[3])
+            # Real track records carry a metadata object (the player bar reads
+            # metadata.title); the list-shaped stub items don't, so graft one on.
+            track = next(
+                (
+                    {
+                        **item,
+                        "metadata": {
+                            "title": item["title"],
+                            "artist": item["artist"],
+                        },
+                    }
+                    for item in _tracks()
+                    if item["key"] == key
+                ),
+                None,
+            )
+            if track is None:
+                return route.fulfill(
+                    status=404,
+                    content_type="application/json",
+                    body='{"error": "Track not found"}',
+                )
+            return route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(track),
+            )
         if path == "/api/auth/status":
             return route.fulfill(
                 status=200,
@@ -4896,3 +4927,94 @@ class LayoutTests(unittest.TestCase):
         self.assertAlmostEqual(14, shape["iconWidth"], delta=0.5, msg=shape)
         self.assertAlmostEqual(14, shape["iconHeight"], delta=0.5, msg=shape)
         self.assertIn("255", shape["iconColor"], shape)
+
+    def open_url(self, suffix, width=1440, height=900):
+        page = self.browser.new_page(viewport={"width": width, "height": height})
+        page.route("**/api/**", self._stub)
+        page.goto(f"http://127.0.0.1:{self.port}/index.html{suffix}", wait_until="load")
+        self.addCleanup(page.close)
+        return page
+
+    def test_deep_link_lands_on_the_linked_source_with_a_paused_track(self):
+        page = self.open_url("?source=-1003&track=-1003%3A1003")
+        page.wait_for_selector("#app-shell:not([hidden])")
+        page.wait_for_function(
+            """() => document.getElementById('player-title').textContent
+              === 'An Empty Bliss Beyond This World'""",
+            timeout=5000,
+        )
+        state = page.evaluate("""() => ({
+          active: document.querySelector('.source-entry.active')?.dataset.source,
+          paused: document.getElementById('audio').paused,
+          src: document.getElementById('audio').getAttribute('src'),
+          status: document.getElementById('playback-status').textContent,
+        })""")
+        self.assertEqual("-1003", state["active"], state)
+        self.assertTrue(state["paused"], "a shared link must never hijack playback")
+        self.assertIn("-1003:1003", unquote(state["src"] or ""))
+        self.assertIn("Now playing", state["status"])
+
+    def test_back_button_walks_the_source_history(self):
+        page = self.open_url("?source=-1001")
+        page.wait_for_function(
+            """() => document.querySelector('.source-entry.active')
+              ?.dataset.source === '-1001'""",
+            timeout=5000,
+        )
+        page.click('.source-entry[data-source="-1003"]')
+        page.wait_for_function(
+            "() => location.search.includes('source=-1003')", timeout=5000
+        )
+        page.go_back()
+        page.wait_for_function(
+            """() => document.querySelector('.source-entry.active')
+              ?.dataset.source === '-1001'""",
+            timeout=5000,
+        )
+        self.assertIn("source=-1001", page.evaluate("() => location.search"))
+
+    def test_search_and_sort_survive_a_reload(self):
+        page = self.page(1440, 900)
+        page.wait_for_selector("#app-shell:not([hidden])")
+        page.fill("#track-search", "burial")
+        page.evaluate("""() => {
+          const sort = document.getElementById('track-sort');
+          sort.value = "title";
+          sort.dispatchEvent(new Event("change"));
+        }""")
+        # Debounce (220ms search, 250ms persist) plus the reload round-trip.
+        page.wait_for_timeout(600)
+        page.reload(wait_until="load")
+        page.wait_for_selector("#app-shell:not([hidden])")
+        page.wait_for_function(
+            """() => document.getElementById('track-search').value
+              && document.getElementById('track-sort').value""",
+            timeout=5000,
+        )
+        view = page.evaluate("""() => ({
+          query: document.getElementById('track-search').value,
+          sort: document.getElementById('track-sort').value,
+        })""")
+        self.assertEqual("burial", view["query"], view)
+        self.assertEqual("title", view["sort"], view)
+
+    def test_question_mark_opens_the_keyboard_shortcut_sheet(self):
+        page = self.page(1440, 900)
+        page.wait_for_selector("#app-shell:not([hidden])")
+        page.keyboard.press("?")
+        page.wait_for_selector("#shortcuts-dialog[open]", timeout=5000)
+        shape = page.evaluate("""() => {
+          const dialog = document.getElementById('shortcuts-dialog');
+          return {
+            entries: dialog.querySelectorAll('.shortcut-list > div').length,
+            keys: [...dialog.querySelectorAll('dt')].map((dt) => dt.textContent),
+            focused: dialog.contains(document.activeElement),
+            openDialogs: document.querySelectorAll('dialog[open]').length,
+          };
+        }""")
+        self.assertGreaterEqual(shape["entries"], 7, shape)
+        self.assertIn("Space", shape["keys"])
+        self.assertTrue(shape["focused"], "the shortcut sheet opened without focus")
+        self.assertEqual(1, shape["openDialogs"])
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#shortcuts-dialog:not([open])", timeout=5000)

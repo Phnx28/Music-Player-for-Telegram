@@ -84,12 +84,12 @@ class ExternalServices:
             wait = 1.05 - (time.monotonic() - self.last_musicbrainz_request)
             if wait > 0:
                 await asyncio.sleep(wait)
+            self.last_musicbrainz_request = time.monotonic()
             response = await self.http.get(
                 f"https://musicbrainz.org/ws/2{path}",
                 params=params,
                 headers={"User-Agent": self.user_agent, "Accept": "application/json"},
             )
-            self.last_musicbrainz_request = time.monotonic()
         response.raise_for_status()
         return response.json()
 

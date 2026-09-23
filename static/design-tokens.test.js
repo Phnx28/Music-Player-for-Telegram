@@ -129,6 +129,22 @@ test("--stamp marks only the currently playing track", () => {
     `--stamp has exactly one job. Found it in:\n${violations.join("\n")}`);
 });
 
+test("--stamp never paints text", () => {
+  // The dark stamp is a 3:1 graphical accent (design-tokens contrast table), so it would
+  // fail AA the moment it is used as a small-text colour. The selector allowlist above pins
+  // where it appears; this pins how -- a `color:` declaration is the one use that turns a
+  // mark into reading text. If a future surface genuinely needs burgundy text, add a
+  // --stamp-text token calibrated to 4.5:1 per theme instead of relaxing this.
+  const violations = [];
+  for (const rule of CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    for (const decl of rule[2].matchAll(/(?:^|;)\s*color:\s*([^;}]+)/g)) {
+      if (decl[1].includes("var(--stamp)")) violations.push(rule[1].trim());
+    }
+  }
+  assert.deepEqual(violations, [],
+    `--stamp is a mark, not a text colour. Found \`color: var(--stamp)\` in:\n${violations.join("\n")}`);
+});
+
 test("Turntable owns one mixed typographic system", () => {
   assert.doesNotMatch(HTML, /data-font|data-setting="font"|data-value="(?:sans|serif|mono)"/);
   assert.doesNotMatch(APP, /data-font|dataset\.font|tm-font|\[\["theme",\s*"font"\]/);

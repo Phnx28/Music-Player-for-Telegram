@@ -208,24 +208,31 @@ function toast(message, action = null, duration = 3200) {
 	}, duration);
 }
 
-let dialogReturnFocus = null;
-function captureDialogFocus() {
-	dialogReturnFocus =
-		document.activeElement instanceof HTMLElement ? document.activeElement : null;
+// One restore target per dialog: a confirm layered over an editor must not clobber the
+// focus the editor itself should return to when it later closes.
+const dialogTriggers = new WeakMap();
+function openModal(dialog) {
+	if (dialog.open) return;
+	dialogTriggers.set(
+		dialog,
+		document.activeElement instanceof HTMLElement ? document.activeElement : null,
+	);
+	dialog.showModal();
+	// Native modal focus lands on the first tab stop (the Close button); editors and
+	// pickers name the control the user actually came for.
+	dialog.querySelector("[data-initial-focus]")?.focus();
 }
-function restoreDialogFocus() {
-	if (dialogReturnFocus?.isConnected) dialogReturnFocus.focus();
-	dialogReturnFocus = null;
+function restoreDialogFocus(dialog) {
+	const trigger = dialogTriggers.get(dialog);
+	dialogTriggers.delete(dialog);
+	if (trigger?.isConnected) trigger.focus();
 }
 function showError(error, retry = null, title = "Couldn’t complete that") {
 	retryAction = retry;
 	$("error-title").textContent = title;
 	$("error-message").textContent = errorCopy(error);
 	$("error-retry").hidden = !(retry && error?.retryable !== false);
-	if (!$("error-dialog").open) {
-		captureDialogFocus();
-		$("error-dialog").showModal();
-	}
+	openModal($("error-dialog"));
 }
 
 function confirmAction(title, message, accept = "Continue", { danger = false } = {}) {
@@ -234,10 +241,7 @@ function confirmAction(title, message, accept = "Continue", { danger = false } =
 	$("confirm-accept").textContent = accept;
 	// Lossy confirms speak in the danger voice; everything else keeps brand primary.
 	$("confirm-accept").classList.toggle("danger", danger);
-	if (!$("confirm-dialog").open) {
-		captureDialogFocus();
-		$("confirm-dialog").showModal();
-	}
+	openModal($("confirm-dialog"));
 	return new Promise((resolve) => {
 		confirmResolve = resolve;
 	});
@@ -404,9 +408,85 @@ function persistPlayerState() {
 	} catch {}
 }
 
+// Search, sort, and scroll position belong to the library view, not the player session, so they
+// ride their own key: a deep link outranks the stored session but should not look broken because
+// the last reload had a filter typed in it.
+function persistLibraryView() {
+	if (!state.restored) return;
+	try {
+		localStorage.setItem(
+			"tm-library-view",
+			JSON.stringify({
+				query: $("track-search").value.trim(),
+				sort: state.sort,
+				scroll: libraryScroller().scrollTop,
+			}),
+		);
+	} catch {}
+}
+
+// -- Deep links ----------------------------------------------------------------
+// The URL mirrors the four things worth sharing or landing back on: which source
+// you are browsing, liked mode, the current track, and the open Now Playing pane.
+// A track restored from a link arrives paused, exactly like a restored session:
+// autoplay policies aside, sharing where you are should not hijack someone's play.
+let urlPush = false;
+let applyingURL = false;
+function buildURL() {
+	const params = new URLSearchParams();
+	if (state.likedMode) params.set("liked", "1");
+	else if (state.source) params.set("source", state.source);
+	if (state.current?.key) params.set("track", state.current.key);
+	if ($("app-shell").classList.contains("panel-open"))
+		params.set("panel", document.querySelector(".now-tabs .active")?.id?.replace("-tab", "") || "lyrics");
+	const query = params.toString();
+	return `${location.pathname}${query ? `?${query}` : ""}`;
+}
+function readDeepLink() {
+	const params = new URLSearchParams(location.search);
+	if (!["source", "liked", "track", "panel"].some((key) => params.has(key))) return null;
+	return {
+		source: params.get("source") || "",
+		liked: params.get("liked") === "1",
+		track: params.get("track") || "",
+		panel: params.get("panel") || "",
+	};
+}
+function syncURL() {
+	const url = buildURL();
+	if (url === `${location.pathname}${location.search}`) {
+		urlPush = false;
+		return;
+	}
+	try {
+		history[urlPush && !applyingURL ? "pushState" : "replaceState"]({}, "", url);
+	} catch {}
+	urlPush = false;
+}
+function pushURL() {
+	if (!applyingURL) urlPush = true;
+}
+addEventListener("popstate", () => {
+	const link = readDeepLink();
+	// The URL now drives the app, so any history write this selection triggers must be
+	// a replace, or pressing Back would spawn a fresh forward entry each time.
+	applyingURL = true;
+	const settle = () => {
+		applyingURL = false;
+	};
+	const apply = link?.liked
+		? selectLiked()
+		: selectSource(link?.source || "");
+	Promise.resolve(apply).then(settle, settle);
+});
+
 function schedulePersist() {
 	clearTimeout(positionTimer);
-	positionTimer = setTimeout(persistPlayerState, 250);
+	positionTimer = setTimeout(() => {
+		persistPlayerState();
+		persistLibraryView();
+		syncURL();
+	}, 250);
 }
 
 async function restorePlayerState(saved) {
@@ -1033,6 +1113,35 @@ async function boot() {
 			JSON.parse(localStorage.getItem("tm-player-state") || "null"),
 		);
 	} catch {}
+	// A URL that speaks for itself outranks the stored session: sharing a source or track
+	// must land the visitor there, not wherever their last reload left them.
+	const deepLink = readDeepLink();
+	if (deepLink) {
+		saved = normalizePlayerState({
+			version: 2,
+			queue: deepLink.track ? [deepLink.track] : [],
+			queueIndex: deepLink.track ? 0 : -1,
+			currentKey: deepLink.track,
+			position: 0,
+			source: deepLink.liked ? "" : deepLink.source,
+			liked: deepLink.liked,
+			panel: deepLink.panel,
+			panelOpen: Boolean(deepLink.panel),
+		});
+	}
+	// The library view (search, sort, scroll) is restored only when nothing in the URL
+	// contradicts it; loadLibrary below reads both the select and the search input.
+	let savedView = null;
+	if (!deepLink) {
+		try {
+			savedView = JSON.parse(
+				localStorage.getItem("tm-library-view") || "null",
+			);
+		} catch {}
+		if (typeof savedView?.sort === "string") state.sort = savedView.sort;
+		if (typeof savedView?.query === "string" && savedView.query)
+			$("track-search").value = savedView.query;
+	}
 	const stats = await api("/api/library/stats");
 	[state.settings, state.sources] = await Promise.all([
 		api("/api/settings"),
@@ -1053,6 +1162,11 @@ async function boot() {
 	await restorePlayerState(saved);
 	if (saved?.panelOpen) showPanel(saved.panel);
 	state.restored = true;
+	syncURL();
+	// A filtered view already jumped back to the top when the query was applied, so only
+	// an unfiltered list restores its scroll position.
+	if (savedView?.scroll > 0 && !savedView.query)
+		libraryScroller().scrollTop = savedView.scroll;
 	if (status.startupError) showError(new AppError(status.startupError));
 }
 
@@ -1437,7 +1551,9 @@ async function loadPage(offset, force = false, token = libraryRequest) {
 			cacheSet(state.libraryCache, cacheKey, page, 8);
 		state.totalTracks = page.total;
 		state.allMusicTotal = page.allMusicTotal;
-		state.dayBreaks = page.dayBreaks;
+		if (page.dayBreaks?.length || offset === 0) {
+			state.dayBreaks = page.dayBreaks;
+		}
 		mergePageInto(state.tracks, page, (track) =>
 			cacheSet(state.summaryCache, track.key, track, 500),
 		);
@@ -1514,7 +1630,8 @@ async function selectSource(chatId) {
 	libraryScroller().scrollTop = 0;
 	closeGlobalSearch();
 	renderSources();
-	$("source-rail").classList.remove("open");
+	closeRail();
+	pushURL();
 	schedulePersist();
 	await loadLibrary();
 }
@@ -1526,6 +1643,7 @@ async function selectLiked() {
 	libraryScroller().scrollTop = 0;
 	closeGlobalSearch();
 	renderSources();
+	pushURL();
 	schedulePersist();
 	await loadLibrary();
 }
@@ -1538,6 +1656,7 @@ async function selectTemporary() {
 	$("track-search").value = "";
 	libraryScroller().scrollTop = 0;
 	renderSources();
+	pushURL();
 	schedulePersist();
 	await loadLibrary();
 	// The preview is incremental once the source has a cursor, so re-entering only scans new
@@ -1656,6 +1775,7 @@ async function getTrack(key) {
 
 function setBuffering(buffering) {
 	state.buffering = Boolean(buffering && state.current);
+	if (state.buffering) $("playback-status").textContent = "Buffering.";
 	updateTransport();
 }
 
@@ -2376,7 +2496,7 @@ async function syncAllSources() {
 }
 
 async function openSources() {
-  $("source-dialog").showModal(); updateDiscoverProgress("loading"); $("discover-list").innerHTML = '<div class="list-skeleton"><span></span><span></span><span></span></div>';
+  openModal($("source-dialog")); updateDiscoverProgress("loading"); $("discover-list").innerHTML = '<div class="list-skeleton"><span></span><span></span><span></span></div>';
   try {
     state.discovered = await api("/api/sources/discover");
     const total = state.discovered.length;
@@ -2528,7 +2648,7 @@ async function keepTemporarySource() {
 				() => state.source === chatId,
 			);
 		schedulePersist();
-		toast("Added to your library");
+		// Silent success: the new source row renders in the rail, so no toast.
 	} catch (error) {
 		showError(error, keepTemporarySource);
 	} finally {
@@ -2575,7 +2695,7 @@ function openMetadata(track = state.current) {
   $("cover-quality").value = state.settings.coverQuality || "1200";
   $("fetch-metadata").textContent = "Fetch metadata";
   $("candidate-section").hidden = true; $("metadata-status").textContent = "";
-  if (!$("metadata-dialog").open) $("metadata-dialog").showModal();
+  openModal($("metadata-dialog"));
   captureEditorBaseline("metadata-dialog");
 }
 
@@ -2713,7 +2833,7 @@ function openLyricsEditor() {
   if (!state.current) return;
   $("lyrics-text").value = state.lyrics?.syncedText || state.lyrics?.plainText || "";
   $("lyrics-status").textContent = "";
-  if (!$("lyrics-dialog").open) $("lyrics-dialog").showModal();
+  openModal($("lyrics-dialog"));
   captureEditorBaseline("lyrics-dialog");
 }
 async function saveLyrics(event) { event.preventDefault(); try { state.lyrics = await api(mediaUrl(state.current, "lyrics"), { method: "PUT", body: JSON.stringify({ text: $("lyrics-text").value }) }); renderLyrics(); $("lyrics-status").textContent = "Lyrics saved."; captureEditorBaseline("lyrics-dialog"); } catch (error) { $("lyrics-status").textContent = error.message; } }
@@ -2883,7 +3003,7 @@ function openMenu(actions, x, y) {
   if (menu.parentElement !== menuHost) menuHost.append(menu);
   menu.innerHTML = actions.map((item, index) => item.separator
     ? '<hr class="menu-separator">'
-    : `<button class="${item.danger ? "danger" : ""}" type="button" role="menuitem" data-menu-index="${index}">${escapeHtml(item.label)}</button>`
+    : `<button class="${item.danger ? "danger" : ""}" type="button" role="${typeof item.checked === "boolean" ? "menuitemradio" : "menuitem"}"${typeof item.checked === "boolean" ? ` aria-checked="${item.checked}" aria-label="${escapeHtml(item.label)}"` : ""} data-menu-index="${index}">${item.checked ? "✓ " : ""}${escapeHtml(item.label)}</button>`
   ).join("");
   // Re-opening while the previous menu is still fading would inherit the exit state.
   clearTimeout(menuCloseTimer); menu.classList.remove("is-leaving");
@@ -2989,7 +3109,7 @@ function trackMenu(key, x, y) {
 					state.queue.push(key);
 					renderQueue();
 					schedulePrefetch();
-					toast("Added to queue");
+					// Silent success: the queue row renders immediately.
 				},
 			},
 			{ separator: true },
@@ -3056,7 +3176,8 @@ function openDiscoverSortMenu() {
   const rect = trigger.getBoundingClientRect();
   const current = $("discover-sort").value || "recent";
   openMenu(Object.keys(DISCOVER_SORT_LABELS).map((value) => ({
-    label: `${value === current ? "✓ " : ""}${DISCOVER_SORT_MENU_LABELS[value]}`,
+    label: DISCOVER_SORT_MENU_LABELS[value],
+    checked: value === current,
     action: () => {
       $("discover-sort").value = value;
       $("discover-sort").dispatchEvent(new Event("change"));
@@ -3092,7 +3213,8 @@ function openTrackSortMenu() {
 
 	openMenu(
 		Object.keys(TRACK_SORT_LABELS).map((value) => ({
-			label: `${value === current ? "✓ " : ""}${descriptions[value]}`,
+			label: descriptions[value],
+			checked: value === current,
 			action: () => {
 				$("track-sort").value = value;
 				$("track-sort").dispatchEvent(new Event("change"));
@@ -3125,7 +3247,8 @@ function openSidebarSortMenu() {
 
 	openMenu(
 		Object.entries(SOURCE_SORT_LABELS).map(([value, label]) => ({
-			label: `${value === current ? "✓ " : ""}${label}`,
+			label,
+			checked: value === current,
 			action: () => {
 				$("sidebar-sort").value = value;
 				localStorage.setItem("tm-source-sort", value);
@@ -3207,7 +3330,7 @@ async function toggleTrackLike(key, { notify = false } = {}) {
 		if (canonical !== requested) state.likedCount += canonical ? 1 : -1;
 		applyLiked(canonical);
 		if (notify) {
-			toast(canonical ? "Added to Liked Songs" : "Removed from Liked Songs");
+			// Silent success: the heart fill already shows the new state.
 			schedulePersist();
 		}
 		if (state.likedMode) loadLibrary(true);
@@ -3303,7 +3426,7 @@ function renderContacts() {
 
 async function openShare() {
 	if (!state.current) return;
-	$("share-dialog").showModal();
+	openModal($("share-dialog"));
 	$("contact-search").value = "";
 	$("share-status").textContent = "Loading contacts…";
 	// pi-lens-ignore: ast-grep:no-inner-html-js
@@ -3545,7 +3668,7 @@ function formatBytesShort(bytes) {
 }
 
 async function openSettings() {
-	$("settings-dialog").showModal();
+	openModal($("settings-dialog"));
 	try {
 		state.settings = await api("/api/settings");
 		$("prefetch-count").value = state.settings.prefetchCount;
@@ -3963,6 +4086,8 @@ $("source-list").addEventListener("click", (event) => {
 					label: source.pinnedAt ? "Unpin from top" : "Pin to top",
 					action: () => pinSource(source.chatId),
 				},
+				{ label: "Move up", action: () => moveSource(source.chatId, -1) },
+				{ label: "Move down", action: () => moveSource(source.chatId, 1) },
 			],
 			box.left,
 			box.bottom + 4,
@@ -4081,6 +4206,28 @@ $("source-list").addEventListener("dragend", () => {
 	cleanupSourceDrag();
 	draggedSource = "";
 });
+// Keyboard/menu parity for the source drag: same contract as the drop handler --
+// reorder the visible list, force Custom, persist the whole order.
+async function moveSource(chatId, delta) {
+	const ordered = sourceSort(state.sources).map((item) => item.chatId);
+	const index = ordered.indexOf(chatId);
+	const target = index + delta;
+	if (index === -1 || target < 0 || target >= ordered.length) return;
+	ordered.splice(index, 1);
+	ordered.splice(target, 0, chatId);
+	try {
+		await api("/api/sources/order", {
+			method: "PATCH",
+			body: JSON.stringify({ chatIds: ordered }),
+		});
+		$("sidebar-sort").value = "custom";
+		localStorage.setItem("tm-source-sort", "custom");
+		syncSidebarSortTrigger();
+		await loadLibrary(true);
+	} catch (error) {
+		showError(error);
+	}
+}
 
 $("track-list").addEventListener("click", (event) => {
 	const play = event.target.closest("[data-play-key]");
@@ -4154,6 +4301,7 @@ $("track-list").addEventListener("keydown", (event) => {
 $("track-sort").addEventListener("change", (event) => {
 	state.sort = event.target.value;
 	state.libraryCache.clear();
+	persistLibraryView();
 	loadLibrary(true).catch(showError);
 });
 document.querySelector(".track-head").addEventListener("click", (event) => {
@@ -4201,6 +4349,7 @@ $("track-search").addEventListener("input", () => {
 	searchTimer = setTimeout(() => {
 		libraryScroller().scrollTop = 0;
 		loadLibrary(false, true);
+		persistLibraryView();
 	}, 220);
 });
 $("empty-clear-search").addEventListener("click", () => {
@@ -4218,7 +4367,10 @@ libraryScroller().addEventListener(
 			.classList.toggle("is-scrolled", scroller.scrollTop > 8);
 		$("library").classList.add("is-scrolling");
 		clearTimeout(scrollIdleTimer);
-		scrollIdleTimer = setTimeout(finishLibraryScroll, 120);
+		scrollIdleTimer = setTimeout(() => {
+			finishLibraryScroll();
+			persistLibraryView();
+		}, 120);
 		if (libraryFrame) return;
 		libraryFrame = requestAnimationFrame(() => {
 			libraryFrame = 0;
@@ -4434,10 +4586,12 @@ for (const event of ["canplay", "playing"])
 	});
 audio.addEventListener("play", () => {
 	updateTransport();
+	$("playback-status").textContent = "Playing.";
 	schedulePersist();
 });
 audio.addEventListener("pause", () => {
 	setBuffering(false);
+	if (!audio.ended) $("playback-status").textContent = "Paused.";
 	schedulePersist();
 	renderQueue();
 });
@@ -4503,7 +4657,10 @@ audio.addEventListener("error", () => {
 			);
 	});
 });
-audio.addEventListener("seeked", schedulePersist);
+audio.addEventListener("seeked", () => {
+	$("playback-status").textContent = `Position ${formatTime(audio.currentTime)}.`;
+	schedulePersist();
+});
 if ("mediaSession" in navigator) {
 	navigator.mediaSession.setActionHandler("play", () =>
 		startAudioPlayback().catch(showError),
@@ -4515,6 +4672,26 @@ if ("mediaSession" in navigator) {
 	navigator.mediaSession.setActionHandler("nexttrack", () =>
 		move(1).catch(showError),
 	);
+	const seekBy = (delta) => {
+		if (!audio.duration) return;
+		audio.currentTime = Math.max(
+			0,
+			Math.min(audio.duration, (audio.currentTime || 0) + delta),
+		);
+	};
+	navigator.mediaSession.setActionHandler("seekbackward", (details) =>
+		seekBy(-(Number(details?.seekOffset) || 10)),
+	);
+	navigator.mediaSession.setActionHandler("seekforward", (details) =>
+		seekBy(Number(details?.seekOffset) || 10),
+	);
+	navigator.mediaSession.setActionHandler("seekto", (details) => {
+		if (typeof details?.seekTime === "number" && audio.duration)
+			audio.currentTime = Math.max(
+				0,
+				Math.min(audio.duration, details.seekTime),
+			);
+	});
 }
 
 $("queue-list").addEventListener("click", (event) => {
@@ -4566,6 +4743,24 @@ $("queue-list").addEventListener("drop", (event) => {
 });
 $("queue-list").addEventListener("dragend", (event) => {
 	event.target.closest("[data-queue-index]")?.classList.remove("queue-dragging");
+});
+// Keyboard parity for the queue drag: the same splice, steered by Alt+arrows on a
+// focused upcoming row. Played rows and the current track stay put, as with the mouse.
+$("queue-list").addEventListener("keydown", (event) => {
+	if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+	const row = event.target.closest("[data-queue-index]");
+	if (!row) return;
+	event.preventDefault();
+	const from = Number(row.dataset.queueIndex);
+	const to = event.key === "ArrowUp" ? from - 1 : from + 1;
+	if (from <= state.queueIndex || to <= state.queueIndex) return;
+	if (from >= state.queue.length || to >= state.queue.length) return;
+	const [key] = state.queue.splice(from, 1);
+	state.queue.splice(to, 0, key);
+	renderQueue();
+	schedulePrefetch();
+	schedulePersist();
+	$(`#queue-list [data-queue-index="${to}"] button`)?.focus();
 });
 $("clear-queue").addEventListener("click", async () => {
 	// The single most destructive control in the panel; it must not be a mis-click away.
@@ -4810,13 +5005,12 @@ $("logout-telegram").addEventListener("click", async () => {
 	}
 });
 
-$("error-retry").addEventListener("click", () => { $("error-dialog").close(); restoreDialogFocus(); const action = retryAction; retryAction = null; action?.(); }); $("confirm-accept").addEventListener("click", () => { $("confirm-dialog").close(); restoreDialogFocus(); confirmResolve?.(true); confirmResolve = null; });
+$("error-retry").addEventListener("click", () => { $("error-dialog").close(); const action = retryAction; retryAction = null; action?.(); }); $("confirm-accept").addEventListener("click", () => { $("confirm-dialog").close(); confirmResolve?.(true); confirmResolve = null; });
 document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", async () => {
   const dialog = $(button.dataset.close);
   if (!(await confirmEditorClose(dialog))) return;
   dialog.close();
   if (dialog.id === "confirm-dialog") { confirmResolve?.(false); confirmResolve = null; }
-  if (dialog.id === "error-dialog" || dialog.id === "confirm-dialog") restoreDialogFocus();
 }));
 document.querySelectorAll("dialog").forEach((dialog) => {
   dialog.addEventListener("click", async (event) => {
@@ -4826,7 +5020,6 @@ document.querySelectorAll("dialog").forEach((dialog) => {
       if (!(await confirmEditorClose(dialog))) return;
       dialog.close();
       if (dialog.id === "confirm-dialog") { confirmResolve?.(false); confirmResolve = null; }
-      restoreDialogFocus();
     }
   });
   dialog.addEventListener("cancel", async (event) => {
@@ -4836,9 +5029,10 @@ document.querySelectorAll("dialog").forEach((dialog) => {
       return;
     }
     if (dialog.id === "confirm-dialog") { confirmResolve?.(false); confirmResolve = null; }
-    restoreDialogFocus();
   });
-  dialog.addEventListener("close", () => { if (dialog.id === "error-dialog" || dialog.id === "confirm-dialog") restoreDialogFocus(); });
+  // One restore path for every close route (button, backdrop, Escape, programmatic):
+  // the close event always fires last, and per-dialog keys keep nested dialogs honest.
+  dialog.addEventListener("close", () => restoreDialogFocus(dialog));
 });
 document.addEventListener("error", (event) => { const image = event.target; if (image.matches?.("img.source-avatar")) { const replacement = document.createElement("span"); replacement.className = "source-avatar"; replacement.textContent = image.dataset.avatarFallback || "♪"; image.replaceWith(replacement); } }, true);
 $("context-menu").addEventListener("keydown", (event) => {
@@ -4898,26 +5092,33 @@ document.addEventListener("keydown", (event) => {
 		// close the dialog underneath it.
 		if (!$("context-menu").hidden) event.preventDefault();
 		closeMenu();
+		const results = $("global-results");
+		const panelWasOpen = !results.hidden;
+		const focusInPanel = results.contains(document.activeElement);
 		closeGlobalSearch();
+		if (panelWasOpen && (focusInPanel || document.activeElement === $("global-search"))) $("global-search").focus();
+		if (railIsOpen() && !document.querySelector("dialog[open]")) closeRail();
 	}
 });
 document.addEventListener("keydown", (event) => {
-	if (event.target.matches("input, textarea, [contenteditable]")) return;
-	if (event.target.closest("button, a, [role='button'], select")) return;
+	if (event.target.matches("input, textarea, [contenteditable], select")) return;
+	// While the menu has focus it owns every key: arrows navigate, Enter/Space activate.
+	if (event.target.closest("#context-menu")) return;
 	if (event.ctrlKey || event.metaKey || event.altKey) return;
 	if (event.key === " " || event.code === "Space") {
+		// These activate on Space themselves; stealing it would break them.
+		if (event.target.closest("button, a, [role='button'], [role='tab'], [role='menuitem']")) return;
 		event.preventDefault();
 		if (state.current) togglePlayback().catch(showError);
 		return;
 	}
-	if (event.key === "ArrowLeft") {
+	if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+		// A tablist reads Left/Right as tab movement, not seeking.
+		if (event.target.closest("[role='tablist'], [role='tab']")) return;
 		event.preventDefault();
-		audio.currentTime = Math.max(0, audio.currentTime - 5);
-		return;
-	}
-	if (event.key === "ArrowRight") {
-		event.preventDefault();
-		audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+		audio.currentTime = event.key === "ArrowLeft"
+			? Math.max(0, audio.currentTime - 5)
+			: Math.min(audio.duration || 0, audio.currentTime + 5);
 		return;
 	}
 	if (event.key === "l" || event.key === "L") {
@@ -4930,24 +5131,71 @@ document.addEventListener("keydown", (event) => {
 		if (!document.querySelector("dialog[open]")) $("track-search")?.focus();
 		return;
 	}
+	if (event.key === "?") {
+		event.preventDefault();
+		if (!document.querySelector("dialog[open]"))
+			openModal($("shortcuts-dialog"));
+		return;
+	}
 	if (event.key === "m" || event.key === "M") {
 		event.preventDefault();
 		$("volume-toggle")?.click();
 		return;
 	}
 });
-$("open-nav").addEventListener("click", () => {
+function railIsOpen() {
+	return $("source-rail").classList.contains("open");
+}
+function openRail() {
 	$("source-rail").classList.add("open");
 	$("rail-scrim").hidden = false;
-});
-$("close-nav").addEventListener("click", () => {
+	$("close-nav").focus();
+}
+// Anything focused inside the drawer slides off-screen when it closes, stranding the
+// keyboard; those users get returned to the hamburger that opened it.
+function closeRail() {
+	if (!railIsOpen()) return;
+	const focusInside = $("source-rail").contains(document.activeElement);
 	$("source-rail").classList.remove("open");
 	$("rail-scrim").hidden = true;
+	if (focusInside) $("open-nav").focus();
+}
+$("source-rail").addEventListener("keydown", (event) => {
+	// Trap Tab only while the scrim says the drawer is up; the desktop rail is a pane,
+	// not a modal, and must stay in the normal tab order.
+	if (event.key !== "Tab" || $("rail-scrim").hidden) return;
+	const items = [...$("source-rail").querySelectorAll("button, a[href], input, [tabindex]:not([tabindex='-1'])")]
+		.filter((el) => !el.disabled && el.offsetParent !== null);
+	if (!items.length) return;
+	const first = items[0];
+	const last = items[items.length - 1];
+	if (event.shiftKey && document.activeElement === first) {
+		event.preventDefault();
+		last.focus();
+	} else if (!event.shiftKey && document.activeElement === last) {
+		event.preventDefault();
+		first.focus();
+	}
 });
-$("rail-scrim").addEventListener("click", () => {
-	$("source-rail").classList.remove("open");
-	$("rail-scrim").hidden = true;
-});
+$("open-nav").addEventListener("click", openRail);
+$("close-nav").addEventListener("click", closeRail);
+$("rail-scrim").addEventListener("click", closeRail);
+// Offline is a state the player genuinely survives (cached audio), so the chip states
+// what still works rather than flashing a generic failure.
+function updateNetworkStatus() {
+	const chip = $("network-status");
+	if (!navigator.onLine) {
+		chip.textContent = "Offline — cached tracks still play. The queue keeps its place.";
+	} else if (chip.textContent) {
+		chip.textContent = "Back online.";
+		setTimeout(() => {
+			if (chip.textContent === "Back online.") chip.textContent = "";
+		}, 4000);
+	}
+}
+addEventListener("offline", updateNetworkStatus);
+addEventListener("online", updateNetworkStatus);
+updateNetworkStatus();
 
 installResizer("left-resizer", "left");
 installResizer("right-resizer", "right");

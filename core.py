@@ -359,7 +359,10 @@ class Database:
         # 374ms with five in flight). Reads get a per-thread connection; writes stay on the
         # single locked connection so write serialization and transactions are unchanged.
         self._local = threading.local()
+        self._read_connections: set[sqlite3.Connection] = set()
         self._track_counts: dict[str, int] | None = None
+        self._all_music_total: int | None = None
+        self._day_breaks_cache: dict[str, list[dict[str, Any]]] = {}
         # ponytail: defer FTS rebuild until a search-using read needs the index
         self._dirty_search_keys: set[str] = set()
         with self.lock:
@@ -389,11 +392,19 @@ class Database:
             connection.execute("PRAGMA temp_store = MEMORY")
             connection.execute("PRAGMA cache_size = -20000")
             self._local.connection = connection
+            with self.lock:
+                self._read_connections.add(connection)
         return connection
 
     def close(self) -> None:
         self._flush_search()
         with self.lock:
+            for conn in list(self._read_connections):
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            self._read_connections.clear()
             self.connection.close()
 
     @contextlib.contextmanager
@@ -1133,45 +1144,52 @@ class Database:
             ).fetchone()[0]
         else:
             count = total
-        all_music_total = reader.execute(
-            """
-            SELECT COUNT(*)
-            FROM tracks t
-            JOIN sources s ON s.chat_id = t.chat_id
-            WHERE t.available = 1 AND s.selected = 1
-            """
-        ).fetchone()[0]
+        if self._all_music_total is None:
+            self._all_music_total = reader.execute(
+                """
+                SELECT COUNT(*)
+                FROM tracks t
+                JOIN sources s ON s.chat_id = t.chat_id
+                WHERE t.available = 1 AND s.selected = 1
+                """
+            ).fetchone()[0]
+        all_music_total = self._all_music_total
         day_breaks: list[dict[str, Any]] = []
         if not chat_id and not liked and (sort or "posted") == "posted":
-            day_rows = reader.execute(
-                f"""
-                WITH ordered AS (
-                    SELECT ROW_NUMBER() OVER (ORDER BY {order}, t.rowid DESC) - 1 AS track_index,
-                           CASE WHEN t.sent_at > 0
-                             THEN strftime('%Y-%m-%d', t.sent_at, 'unixepoch')
-                           END AS day_key
-                    FROM tracks t
-                    JOIN sources s ON s.chat_id = t.chat_id
-                    LEFT JOIN metadata_overrides o
-                      ON o.chat_id = t.chat_id AND o.message_id = t.message_id
-                    WHERE {where}
-                ), boundaries AS (
-                    SELECT track_index, day_key,
-                           LAG(day_key) OVER (ORDER BY track_index) AS previous_day
-                    FROM ordered
-                )
-                SELECT track_index, day_key
-                FROM boundaries
-                WHERE day_key IS NOT NULL
-                  AND (previous_day IS NULL OR previous_day != day_key)
-                ORDER BY track_index
-                """,
-                parameters,
-            ).fetchall()
-            day_breaks = [
-                {"index": int(row["track_index"]), "dayKey": row["day_key"]}
-                for row in day_rows
-            ]
+            cache_key = f"{where}|{tuple(parameters)}"
+            if cache_key in self._day_breaks_cache:
+                day_breaks = self._day_breaks_cache[cache_key]
+            else:
+                day_rows = reader.execute(
+                    f"""
+                    WITH ordered AS (
+                        SELECT ROW_NUMBER() OVER (ORDER BY {order}, t.rowid DESC) - 1 AS track_index,
+                               CASE WHEN t.sent_at > 0
+                                 THEN strftime('%Y-%m-%d', t.sent_at, 'unixepoch')
+                               END AS day_key
+                        FROM tracks t
+                        JOIN sources s ON s.chat_id = t.chat_id
+                        LEFT JOIN metadata_overrides o
+                          ON o.chat_id = t.chat_id AND o.message_id = t.message_id
+                        WHERE {where}
+                    ), boundaries AS (
+                        SELECT track_index, day_key,
+                               LAG(day_key) OVER (ORDER BY track_index) AS previous_day
+                        FROM ordered
+                    )
+                    SELECT track_index, day_key
+                    FROM boundaries
+                    WHERE day_key IS NOT NULL
+                      AND (previous_day IS NULL OR previous_day != day_key)
+                    ORDER BY track_index
+                    """,
+                    parameters,
+                ).fetchall()
+                day_breaks = [
+                    {"index": int(row["track_index"]), "dayKey": row["day_key"]}
+                    for row in day_rows
+                ]
+                self._day_breaks_cache[cache_key] = day_breaks
         return {
             "items": [self._track_summary(row) for row in rows],
             "offset": offset,
@@ -1220,6 +1238,8 @@ class Database:
         return keys
 
     def _invalidate_pos_cache(self) -> None:
+        self._all_music_total = None
+        self._day_breaks_cache.clear()
         if self._pos_cache is not None:
             with self._pos_cache_lock:
                 self._pos_cache.clear()

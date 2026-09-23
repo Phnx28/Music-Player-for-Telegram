@@ -16,8 +16,8 @@ colors:
   ash: "#a39c92"
   rule-dark: "#332e29"
   rule-soft-dark: "#24211d"
-  vinyl-red: "#d4574a"
-  vinyl-red-light: "#8c2f24"
+  stamp: "#7d3140"
+  stamp-dark: "#a6475b"
   danger: "#e0796a"
   danger-light: "#a2331f"
   ok: "#6fbf8a"
@@ -53,9 +53,9 @@ typography:
     lineHeight: 1.2
     letterSpacing: "0.085em"
 rounded:
-  sm: "4px"
-  md: "6px"
-  lg: "12px"
+  sm: "2px"
+  md: "2px"
+  lg: "6px"
   pill: "999px"
 spacing:
   xs: "4px"
@@ -102,14 +102,14 @@ components:
 
 **Creative North Star: "The Record Crate"**
 
-Telegram Turntable is a private listening instrument for a personal collection that happens to live in Telegram. The system is bold, chic, and focused: editorial typography, restrained surfaces, deliberate density, and a single record-red signal give the interface confidence without competing with the music or artwork.
+Telegram Turntable is a private listening instrument for a personal collection that happens to live in Telegram. The system is bold, chic, and focused: editorial typography, restrained surfaces, deliberate density, and a single burgundy stamp signal give the interface confidence without competing with the music or artwork.
 
 The visual language treats the library as a curated crate rather than a generic streaming catalog. Source context remains close to the track, controls stay available without shouting, and depth is used to explain the relationship between the library, Now Playing, menus, and the persistent player. It explicitly rejects generic streaming-service sameness, dashboard-like clutter, playful consumer-app decoration, neon music-player clichés, and opaque Telegram utility chrome.
 
 **Key Characteristics:**
 - Editorial Be Vietnam Pro headlines with precise mono labels.
 - Warm tinted neutrals in both light and dark themes.
-- Restrained palette with Vinyl Red reserved for playback and meaningful status.
+- Restrained palette with a burgundy stamp reserved for playback and meaningful status.
 - Dense, scan-friendly library rows with generous separation between functional regions.
 - Quiet layered elevation for panels, menus, and the persistent player.
 
@@ -127,7 +127,7 @@ Operate / music-library application.
 - Smoked glass
 - Album artwork
 - Catalogue typography
-- Vinyl-red playback indication
+- Burgundy stamp playback indication
 - Subtle grain
 
 ### Signature effect
@@ -170,7 +170,7 @@ Content physically scrolls beneath a 36px progressive glass layer with a strong 
 
 ### Accent
 
-Vinyl red only. Use it for meaningful playback or status indication, not decoration.
+Burgundy stamp only. Use it for meaningful playback or status indication, not decoration.
 
 ### Typography
 
@@ -181,7 +181,7 @@ Do not introduce another font for the redesign.
 
 ### Motion
 
-Motion is restrained and purposeful. Preserve existing interaction choreography and always respect `prefers-reduced-motion`.
+Motion is restrained and purposeful. UI state uses `--ease-out` only; overshoot/spring easings are reserved for genuine physical interactions (drag-and-drop release) and must never drive buttons, rows, transport, or overlays. Preserve existing interaction choreography and always respect `prefers-reduced-motion`.
 
 ### Additional anti-patterns
 
@@ -197,11 +197,11 @@ Before adding a glass background to a new button or component, ask whether it ov
 
 ## 2. Colors
 
-The palette is a restrained warm-neutral field: old paper and ivory in light mode, charred paper and warm graphite in dark mode, with Vinyl Red acting as the occasional physical mark of playback.
+The palette is a restrained warm-neutral field: old paper and ivory in light mode, charred paper and warm graphite in dark mode, with a burgundy stamp acting as the occasional physical mark of playback.
 
 ### Primary
-- **Vinyl Red** (#d4574a): Playback progress, current-track marks, meaningful active states, and selected music signals in dark mode.
-- **Vinyl Red Light** (#8c2f24): The same signal in light mode, tuned for contrast against paper.
+- **Stamp** (#7d3140): Playback progress, current-track marks, meaningful active states, and selected music signals in light mode.
+- **Stamp Dark** (#a6475b): The same signal in dark mode, tuned for contrast against charred paper.
 
 ### Neutral
 - **Charred Paper** (#12100e): Dark-theme page canvas.
@@ -219,7 +219,7 @@ The palette is a restrained warm-neutral field: old paper and ivory in light mod
 
 ### Named Rules
 
-**The Vinyl Mark Rule.** Vinyl Red is a signal, not a decoration. Use it for playback position, current-track state, errors, or other meaningful status; do not turn the whole interface red.
+**The Stamp Rule.** The burgundy stamp is a signal, not a decoration. Use it for playback position, current-track state, errors, or other meaningful status; do not turn the whole interface burgundy.
 
 **The Tinted Neutral Rule.** Never introduce pure black, pure white, or un-tinted gray as a new surface or text color. Use the existing warm neutrals and their semantic roles.
 
@@ -262,26 +262,26 @@ The system uses quiet layered shadows over tonal layering. Most library content 
 ## 5. Components
 
 ### Buttons
-- **Shape:** Compact, rectangular, and tactile with a `6px` control radius.
+- **Shape:** Compact, square, and tactile with a `2px` control radius.
 - **Primary:** Ink background with paper text in light mode, and Old Ivory background with Charred Paper text in dark mode; `40px` height and `0 15px` horizontal padding.
-- **Hover / Focus:** Increase border or surface contrast; keyboard focus uses the shared two-step focus ring. Active controls may scale subtly, never bounce.
+- **Hover / Focus:** Increase border or surface contrast; keyboard focus uses the shared two-step focus ring, which appears instantly and never animates in. Active controls may scale subtly, never bounce.
 - **Secondary / Ghost / Tertiary:** Surface-filled secondary buttons use a quiet rule; icon buttons are `40px` square with transparent rest state and tonal hover feedback.
 
 ### Cards / Containers
-- **Corner Style:** `12px` for panels and dialogs, `6px` for controls, `4px` for artwork and compact surfaces.
+- **Corner Style:** `6px` for panels and dialogs, `2px` for controls, `2px` for artwork and compact surfaces.
 - **Background:** Use Paper for the canvas, Rail for navigation, Surface for controls and panels, and Surface Raised only when a layer needs a small tonal lift.
 - **Shadow Strategy:** Reference the Edge, Panel, and Deep roles in Elevation. Avoid cardifying ordinary library rows.
 - **Border:** Use the warm rule tokens for boundaries and separators; do not add colored side stripes.
 - **Internal Padding:** Use the spacing scale, generally `12px`, `18px`, `24px`, or `32px` according to component weight.
 
 ### Inputs / Fields
-- **Style:** `42px` tall, `12px` horizontal padding, `6px` radius, Paper background, and a warm Rule border.
+- **Style:** `42px` tall, `12px` horizontal padding, `2px` radius, Paper background, and a warm Rule border.
 - **Focus:** Use the shared `--focus-ring` with a clear border shift, never a color-only or glow-only indicator.
 - **Error / Disabled:** Use semantic Danger with supporting copy; disabled controls retain their shape and hierarchy while reducing opacity and removing interaction affordances.
 
 ### Navigation
 - **Style:** The source rail is a stable, left-aligned navigation surface with compact source rows, circular artwork, source metadata, and counts.
-- **Default / Hover / Active:** Resting rows are quiet and separated by rules; hover shifts to Surface; active rows use a Surface shift and preserve the Vinyl Mark for playback rather than a colored stripe.
+- **Default / Hover / Active:** Resting rows are quiet and separated by rules; hover shifts to Surface; active rows use a Surface shift and preserve the stamp for playback rather than a colored stripe.
 - **Collapsed treatment:** The rail becomes a compact icon navigation column. Labels and counts hide, source action menus become hover/focus overlays, and active items gain a subtle inset boundary.
 - **Responsive treatment:** On smaller screens the source rail becomes a drawer above the library and stops above the persistent player.
 
@@ -292,7 +292,7 @@ The system uses quiet layered shadows over tonal layering. Most library content 
 
 ### Track Rows
 - **Shape:** Dense `64px` rows with `48px` artwork and aligned mono metadata columns.
-- **State:** Ordinary rows stay flat; hover uses a surface shift; the current row uses a restrained Vinyl Red tint and a small playback mark.
+- **State:** Ordinary rows stay flat; hover uses a surface shift; the current row uses a restrained stamp tint and a small playback mark.
 - **Overflow:** Track titles, artists, and source names truncate with ellipses while timestamps and counts remain aligned.
 
 ## 5.1 Final component rules
@@ -334,7 +334,7 @@ The system uses quiet layered shadows over tonal layering. Most library content 
 ### Do:
 - **Do** keep listening, playback, and track discovery as the clearest path through every screen.
 - **Do** use Be Vietnam Pro for hierarchy and JetBrains Mono for time, counts, labels, and system state.
-- **Do** use Vinyl Red only as a meaningful playback or status signal.
+- **Do** use the burgundy stamp only as a meaningful playback or status signal.
 - **Do** preserve source provenance near tracks and source navigation.
 - **Do** use spacing to separate regions: tight `4–12px` groups, then `18–32px` structural gaps.
 - **Do** keep ordinary library content flat and use elevation for floating relationships.

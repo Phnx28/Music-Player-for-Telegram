@@ -111,6 +111,7 @@ class MediaCache:
         # the set; this module shares it by reference so the protection cannot drift.
         self.protected_keys = protected_keys if protected_keys is not None else set()
         self.cache_lock = asyncio.Lock()
+        self.track_locks: dict[str, asyncio.Lock] = {}
         # ponytail: one global transfer gate is enough for one owner; split by DC only if
         # profiling proves it.
         self.media_semaphore = asyncio.Semaphore(4)
@@ -291,7 +292,11 @@ class MediaCache:
     async def cache_media(self, track: dict[str, Any]) -> Path:
         if cached := self.cached_media(track):
             return cached
-        async with self.cache_lock:
+        key = track["key"]
+        lock = self.track_locks.get(key)
+        if lock is None:
+            lock = self.track_locks[key] = asyncio.Lock()
+        async with lock:
             if cached := self.cached_media(track):
                 return cached
             _, document = await self.get_message_document(track["chatId"], track["messageId"])
@@ -323,7 +328,7 @@ class MediaCache:
                 with temporary.open("ab") as output:
                     os.chmod(temporary, 0o600)
                     async for chunk in self.iter_media(document, offset, expected_size - offset):
-                        await asyncio.to_thread(output.write, chunk)
+                        output.write(chunk)
             if temporary.stat().st_size != expected_size:
                 raise RuntimeError("Telegram media download ended before the file was complete")
             temporary.replace(destination)

@@ -1,3 +1,5 @@
+/* Hallmark · genre: editorial-utilitarian · macrostructure: app-shell · design-system: DESIGN.md · designed-as-app · theme: stamp-plum (paper light / ink display / warm accent) · enrichment: none (typography only) */
+/* Hallmark · pre-emit critique: P5 H4 E5 S4 R5 V4 */
 :root {
   color-scheme: light;
   --paper: #faf9f6;
@@ -17,9 +19,18 @@
   /* QR tiles keep a fixed white ground so scanners get contrast in both themes. */
   --qr-ground: #fff;
   --scrim: rgb(20 17 15 / .82);
-  --radius-control: 6px;
-  --radius-panel: 12px;
-  --radius-art: 4px;
+  /* Fixed overlay voices: these sit on artwork or dim the canvas, so they stay
+     constant across themes instead of following --paper/--ink. --chip keeps
+     its pinned rgba(0,0,0,.62) value: the overlay test asserts it exactly. */
+  --chip: rgb(0 0 0 / .62);
+  --on-chip: #fff;
+  --sheen: rgb(246 242 234 / .05);
+  --backdrop: rgb(20 17 15 / .28);
+  --veil: rgb(20 17 15 / .3);
+  --wash: color-mix(in srgb, var(--graphite) 18%, transparent);
+  --radius-control: 2px;
+  --radius-panel: 6px;
+  --radius-art: 2px;
   --radius-pill: 999px;
   --elev-0: none;
   --elev-1: 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
@@ -27,7 +38,6 @@
   --elev-3: 0 24px 80px color-mix(in srgb, var(--ink) 20%, transparent);
   --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink);
   --ease-out: cubic-bezier(.2, .8, .2, 1);
-  --ease-spring: cubic-bezier(.34, 1.2, .64, 1);
   --dur-1: 120ms;
   --dur-2: 180ms;
   --dur-3: 280ms;
@@ -52,6 +62,8 @@
   /* Progressive material vocabulary. Components adopt these incrementally. */
   --blur-soft: 20px;
   --blur-strong: 36px;
+  /* Ambient wash behind the artwork, not a glass layer; kept separate from the blur scale. */
+  --blur-ambient: 108px;
   --glass-subtle: color-mix(in srgb, var(--surface) 64%, transparent);
   --glass-medium: color-mix(in srgb, var(--surface) 52%, transparent);
   --glass-strong: color-mix(in srgb, var(--paper) 76%, transparent);
@@ -84,6 +96,7 @@ html[data-theme="dark"] {
   --stamp: #a6475b;
   --danger: #c56b7d;
   --ok: #6fbf8a;
+  --backdrop: rgb(20 17 15 / .45);
   --elev-1: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
   --elev-2: 0 8px 28px color-mix(in srgb, var(--ink) 22%, transparent);
   --elev-3: 0 24px 80px color-mix(in srgb, var(--ink) 34%, transparent);
@@ -111,6 +124,7 @@ html[data-theme="dark"] {
     --stamp: #a6475b;
     --danger: #c56b7d;
     --ok: #6fbf8a;
+    --backdrop: rgb(20 17 15 / .45);
     --elev-1: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
     --elev-2: 0 8px 28px color-mix(in srgb, var(--ink) 22%, transparent);
     --elev-3: 0 24px 80px color-mix(in srgb, var(--ink) 34%, transparent);
@@ -197,56 +211,64 @@ html {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/be-vietnam-pro-400.ttf") format("truetype");
+  src: url("fonts/be-vietnam-pro-400.woff2") format("woff2"),
+    url("fonts/be-vietnam-pro-400.ttf") format("truetype");
 }
 @font-face {
   font-family: "Be Vietnam Pro";
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url("fonts/be-vietnam-pro-500.ttf") format("truetype");
+  src: url("fonts/be-vietnam-pro-500.woff2") format("woff2"),
+    url("fonts/be-vietnam-pro-500.ttf") format("truetype");
 }
 @font-face {
   font-family: "Be Vietnam Pro";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/be-vietnam-pro-600.ttf") format("truetype");
+  src: url("fonts/be-vietnam-pro-600.woff2") format("woff2"),
+    url("fonts/be-vietnam-pro-600.ttf") format("truetype");
 }
 @font-face {
   font-family: "Be Vietnam Pro";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/be-vietnam-pro-700.ttf") format("truetype");
+  src: url("fonts/be-vietnam-pro-700.woff2") format("woff2"),
+    url("fonts/be-vietnam-pro-700.ttf") format("truetype");
 }
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/jetbrains-mono-400.ttf") format("truetype");
+  src: url("fonts/jetbrains-mono-400.woff2") format("woff2"),
+    url("fonts/jetbrains-mono-400.ttf") format("truetype");
 }
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url("fonts/jetbrains-mono-500.ttf") format("truetype");
+  src: url("fonts/jetbrains-mono-500.woff2") format("woff2"),
+    url("fonts/jetbrains-mono-500.ttf") format("truetype");
 }
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/jetbrains-mono-600.ttf") format("truetype");
+  src: url("fonts/jetbrains-mono-600.woff2") format("woff2"),
+    url("fonts/jetbrains-mono-600.ttf") format("truetype");
 }
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/jetbrains-mono-700.ttf") format("truetype");
+  src: url("fonts/jetbrains-mono-700.woff2") format("woff2"),
+    url("fonts/jetbrains-mono-700.ttf") format("truetype");
 }
 
 * {
@@ -443,13 +465,13 @@ svg [stroke] {
 html[data-theme="dark"] .gate-panel {
 	box-shadow:
 		var(--elev-3),
-		inset 0 1px 0 rgb(255 255 255 / 0.04);
+		inset 0 1px 0 var(--sheen);
 }
 @media (prefers-color-scheme: dark) {
 	html[data-theme="system"] .gate-panel {
 		box-shadow:
 			var(--elev-3),
-			inset 0 1px 0 rgb(255 255 255 / 0.04);
+			inset 0 1px 0 var(--sheen);
 	}
 }
 
@@ -542,7 +564,7 @@ textarea::placeholder {
 		color var(--dur-2) var(--ease-out),
 		background-color var(--dur-2) var(--ease-out),
 		border-color var(--dur-2) var(--ease-out),
-		transform var(--dur-1) var(--ease-spring);
+		transform var(--dur-1) var(--ease-out);
 }
 .gate .button.primary:active:not(:disabled) {
 	transform: scale(0.985);
@@ -619,7 +641,7 @@ textarea::placeholder {
 	background-position: center;
 	background-repeat: no-repeat;
 	background-size: cover;
-	filter: blur(108px) saturate(0.78);
+	filter: blur(var(--blur-ambient)) saturate(0.78);
 	opacity: 0.045;
 	transform: scale(1.08);
 	mix-blend-mode: soft-light;
@@ -1081,9 +1103,10 @@ body.resizing {
 	color: var(--paper);
 	cursor: pointer;
 	box-shadow: var(--elev-2);
+	/* box-shadow stays out of the transition: the :focus-visible ring below
+	   must appear instantly for keyboard users, never fade in. */
 	transition:
 		transform 120ms var(--ease-out),
-		box-shadow 120ms var(--ease-out),
 		background-color 120ms var(--ease-out);
 }
 .play-button {
@@ -1447,7 +1470,7 @@ body.resizing {
   background: var(--glass-reading);
   backdrop-filter: blur(var(--blur-strong)) saturate(1.03);
   -webkit-backdrop-filter: blur(var(--blur-strong)) saturate(1.03);
-  box-shadow: 0 6px 14px -12px rgb(4 3 3 / .45);
+  box-shadow: 0 6px 14px -12px var(--shadow-color);
 }
 
 /* Geometry is animated by the FLIP pass in updateNowHeader, not by a CSS transition: the
@@ -1557,7 +1580,7 @@ body.resizing {
 	height: 7%;
 	border-radius: 50%;
 	background: var(--paper);
-	box-shadow: inset 0 1px 3px rgb(4 3 3 / 0.45);
+	box-shadow: inset 0 1px 3px var(--shadow-color);
 	content: "";
 	pointer-events: none;
 	transform: translate(-50%, -50%);
@@ -1924,7 +1947,7 @@ body.resizing {
 	border-radius: 50%;
 	background: var(--ink);
 	opacity: 1;
-	box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+	box-shadow: 0 1px 4px var(--shadow-color);
 }
 .progress::-moz-range-thumb {
 	width: 12px;
@@ -1933,7 +1956,7 @@ body.resizing {
 	border-radius: 50%;
 	background: var(--ink);
 	opacity: 1;
-	box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+	box-shadow: 0 1px 4px var(--shadow-color);
 }
 .progress:hover::-webkit-slider-thumb,
 .progress:focus-visible::-webkit-slider-thumb {
@@ -2062,7 +2085,7 @@ body.resizing {
 		background-color var(--dur-1) var(--ease-out),
 		color var(--dur-1) var(--ease-out),
 		border-color var(--dur-1) var(--ease-out),
-		transform var(--dur-1) var(--ease-spring);
+		transform var(--dur-1) var(--ease-out);
 }
 .play-button:active:not(:disabled) {
 	transform: scale(0.985);
@@ -2077,7 +2100,7 @@ body.resizing {
 	place-items: center;
 	transition:
 		opacity var(--dur-2) var(--ease-out),
-		transform var(--dur-2) var(--ease-spring);
+		transform var(--dur-2) var(--ease-out);
 }
 .transport-pause {
 	opacity: 0;
@@ -2216,14 +2239,14 @@ body.resizing {
 	width: min(92vw, 790px);
 }
 .modal::backdrop {
-	background: rgb(4 3 3 / 0.28);
+	background: var(--backdrop);
 }
 html[data-theme="dark"] .modal::backdrop {
-	background: rgb(4 3 3 / 0.45);
+	background: var(--backdrop);
 }
 @media (prefers-color-scheme: dark) {
 	html[data-theme="system"] .modal::backdrop {
-		background: rgb(4 3 3 / 0.45);
+		background: var(--backdrop);
 	}
 }
 .modal-header h2 {
@@ -2448,10 +2471,10 @@ html[data-theme="dark"] .modal::backdrop {
 	.source-rail.open {
 		transform: translateX(0);
 	}
-	/* The drawer slides on a springy curve and over the scrim's window, so the sheet and its
+	/* The drawer eases out over the scrim's window, so the sheet and its
      dimming settle together instead of the scrim finishing first. */
   .source-rail { transition: transform var(--dur-3) var(--ease-out); }
-.rail-scrim { position: fixed; inset: 0; z-index: 29; background: rgb(4 3 3 / .3); backdrop-filter: none; -webkit-backdrop-filter: none; transition: opacity var(--dur-3) var(--ease-out); }
+.rail-scrim { position: fixed; inset: 0; z-index: 29; background: var(--veil); backdrop-filter: none; -webkit-backdrop-filter: none; transition: opacity var(--dur-3) var(--ease-out); }
 .rail-scrim[hidden] { display: block !important; pointer-events: none; opacity: 0; }
   .library { grid-column: 1; padding: 0 20px; }
   .track-head { display: none; }
@@ -2638,7 +2661,7 @@ html[data-theme="dark"] .modal::backdrop {
 		max-width: none;
 	}
 	.modal {
-		width: 100vw;
+		width: 100%;
 		max-width: none;
 		max-height: 92vh;
 		margin: auto 0 0;
@@ -2698,7 +2721,7 @@ select,
 		background-color var(--dur-1) var(--ease-out),
 		border-color var(--dur-1) var(--ease-out),
 		opacity var(--dur-1) var(--ease-out),
-		transform var(--dur-1) var(--ease-spring);
+		transform var(--dur-1) var(--ease-out);
 }
 button[aria-busy="true"] {
 	cursor: progress;
@@ -3101,6 +3124,23 @@ body.resizing .app-shell.panel-open {
 		transform: translateX(420%);
 	}
 }
+.network-status {
+	display: flex;
+	width: fit-content;
+	max-width: 100%;
+	align-items: center;
+	margin: 8px 30px 0;
+	padding: 5px 12px;
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-pill);
+	color: var(--graphite);
+	font-family: var(--font-data);
+	font-size: var(--text-data);
+	letter-spacing: 0.04em;
+}
+.network-status:empty {
+	display: none;
+}
 
 .track-row { content-visibility: auto; contain-intrinsic-size: var(--row-height); cursor: default; transition: background-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
 .track-placeholder { position: relative; height: var(--row-height); overflow: hidden; pointer-events: none; }
@@ -3117,10 +3157,10 @@ body.resizing .app-shell.panel-open {
 @media (max-width: 1120px) { .placeholder-source { display: none; } }
 .track-spacer { width: 100%; pointer-events: none; }
 .track-main { position: relative; }
-.track-play-overlay { position: absolute; z-index: 2; top: 50%; left: 50%; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 50%; background: rgb(0 0 0 / .62); color: rgb(255 255 255); box-shadow: var(--elev-2); opacity: 0; transform: translate(-50%, -50%) scale(.85); transform-origin: center; pointer-events: none; transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-spring); }
+.track-play-overlay { position: absolute; z-index: 2; top: 50%; left: 50%; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 50%; background: var(--chip); color: var(--on-chip); box-shadow: var(--elev-2); opacity: 0; transform: translate(-50%, -50%) scale(.85); transform-origin: center; pointer-events: none; transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
 .track-play-overlay svg { width: 14px; height: 14px; }
 .track-row:hover .track-play-overlay, .track-main:focus-visible .track-play-overlay, .track-row.current .track-play-overlay { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-.track-row.buffering .track-play-overlay::after { position: absolute; inset: -3px; border: 1.5px solid rgb(255 255 255 / .38); border-right-color: rgb(255 255 255); border-radius: 50%; content: ""; animation: spin .7s linear infinite; }
+.track-row.buffering .track-play-overlay::after { position: absolute; inset: -3px; border: 1.5px solid color-mix(in srgb, var(--on-chip) 38%, transparent); border-right-color: var(--on-chip); border-radius: 50%; content: ""; animation: spin .7s linear infinite; }
 .library.is-scrolling .track-row, .library.is-scrolling .track-play-overlay, .library.is-scrolling .row-menu { transition: none; }
 .track-list.library-reveal { animation: fade-in var(--dur-2) var(--ease-out) both; }
 
@@ -3790,6 +3830,35 @@ dialog.modal[open]::backdrop {
 	box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 15%, transparent);
 	font-weight: 800;
 }
+#shortcuts-dialog {
+	width: min(92vw, 430px);
+}
+.shortcut-list {
+	display: grid;
+	gap: 10px;
+	margin: 18px 0 22px;
+}
+.shortcut-list > div {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 18px;
+}
+.shortcut-list dt {
+	padding: 2px 8px;
+	border: 1px solid var(--rule);
+	border-radius: var(--radius-control);
+	background: var(--paper);
+	color: var(--ink);
+	font-family: var(--font-data);
+	font-size: var(--text-data);
+	letter-spacing: 0.04em;
+}
+.shortcut-list dd {
+	margin: 0;
+	color: var(--graphite);
+	text-align: right;
+}
 .context-menu {
 	position: fixed;
 	z-index: 100;
@@ -4273,7 +4342,7 @@ dialog.modal[open]::backdrop {
 		background var(--dur-1) var(--ease-out);
 }
 .combo-clear:hover {
-	background: var(--paper-2, rgb(128 128 128 / 0.14));
+	background: var(--wash);
 	color: var(--ink);
 }
 .combo-clear svg {
@@ -4597,7 +4666,7 @@ dialog.modal[open]::backdrop {
 .transport .play-button { margin-inline: 8px; }
 .player-utilities { gap: 18px; }
 .player-track-actions { gap: 3px; }
-.player-track-actions .icon-button, .volume-control button { transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-spring); }
+.player-track-actions .icon-button, .volume-control button { transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
 .player-track-actions .icon-button:hover, #show-lyrics:hover, .volume-control button:hover { background: color-mix(in srgb, var(--paper) 72%, var(--surface)); }
 .progress:hover::-webkit-slider-runnable-track, .progress:focus-visible::-webkit-slider-runnable-track { height: 5px; }
 @media (max-width: 860px) {
@@ -4790,7 +4859,7 @@ html[data-theme="dark"] {
 	transform: scale(0.8);
 	transition:
 		opacity var(--dur-1) var(--ease-out),
-		transform var(--dur-1) var(--ease-spring),
+		transform var(--dur-1) var(--ease-out),
 		background-color var(--dur-1) var(--ease-out);
 }
 .sidebar-collapsed .source-link:hover .source-menu,
@@ -5485,7 +5554,7 @@ select:not(.sr-only):focus-visible {
 /* A destructive confirm takes the danger voice, never the brand-primary fill. */
 #confirm-accept.danger {
 	background: var(--danger);
-	color: rgb(255 255 255);
+	color: var(--on-chip);
 }
 #confirm-accept.danger:hover {
 	background: color-mix(in srgb, var(--danger) 88%, var(--ink));
