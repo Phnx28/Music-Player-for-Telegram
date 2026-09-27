@@ -61,7 +61,9 @@ class ExternalServices:
         metadata = track["metadata"]
         fingerprint = lyrics_fingerprint(metadata, track["durationMs"])
         cache_key = f"metadata:{track['key']}:{hashlib.sha256(fingerprint.encode()).hexdigest()}"
-        if not refresh and (cached := self.database.cache_get(cache_key)) is not None:
+        if not refresh and (
+            cached := await asyncio.to_thread(self.database.cache_get, cache_key)
+        ) is not None:
             return cached
         title = str(metadata.get("title") or "").strip()
         artist = str(metadata.get("artist") or "").strip()
@@ -76,7 +78,7 @@ class ExternalServices:
         candidates = [self._candidate(recording) for recording in payload.get("recordings", [])]
         candidates = [candidate for candidate in candidates if candidate]
         ranked = rank_metadata_candidates(candidates, metadata, track["durationMs"])[:5]
-        self.database.cache_set(cache_key, ranked, 24 * 60 * 60)
+        await asyncio.to_thread(self.database.cache_set, cache_key, ranked, 24 * 60 * 60)
         return ranked
 
     async def _musicbrainz_get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
@@ -191,8 +193,8 @@ class ExternalServices:
             except httpx.HTTPStatusError as error:
                 if error.response.status_code != 404:
                     raise
-        return self.database.save_metadata_patch(
-            track["chatId"], track["messageId"], values, []
+        return await asyncio.to_thread(
+            self.database.save_metadata_patch, track["chatId"], track["messageId"], values, []
         )
 
     async def enrich_covers(self, manual: bool = False) -> dict[str, Any]:
@@ -205,7 +207,7 @@ class ExternalServices:
         so the next run retries. Manual runs ignore the autoArtwork switch but still
         respect the contact requirement.
         """
-        settings = self.database.get_settings()
+        settings = await asyncio.to_thread(self.database.get_settings)
         if not manual and not settings.get("autoArtwork", True):
             return {"added": 0, "missed": 0, "skipped": "disabled"}
         if not self.musicbrainz_contact:
@@ -213,7 +215,10 @@ class ExternalServices:
         quality = str(settings.get("coverQuality") or "1200")
         added = 0
         missed = 0
-        for track in self.database.tracks_needing_artwork(limit=ENRICH_BATCH):
+        # The scan walks the whole library for tracks still missing art, so it must not run on the
+        # loop: this job is started politely at boot, exactly while someone may be pressing play.
+        batch = await asyncio.to_thread(self.database.tracks_needing_artwork, limit=ENRICH_BATCH)
+        for track in batch:
             try:
                 candidates = await self.metadata_candidates(track)
                 top = candidates[0] if candidates else None
@@ -225,10 +230,16 @@ class ExternalServices:
                         # 404/410 from CAA, or an oversized/unsupported image: definitive miss.
                         art_url = ""
                 if not art_url:
-                    self.database.mark_artwork_miss(track["key"])
+                    await asyncio.to_thread(self.database.mark_artwork_miss, track["key"])
                     missed += 1
                     continue
-                self.database.save_metadata_patch(track["chatId"], track["messageId"], {"artworkPath": art_url}, [])
+                await asyncio.to_thread(
+                    self.database.save_metadata_patch,
+                    track["chatId"],
+                    track["messageId"],
+                    {"artworkPath": art_url},
+                    [],
+                )
                 added += 1
             except asyncio.CancelledError:
                 raise
@@ -305,7 +316,9 @@ class ExternalServices:
     async def lyrics(self, track: dict[str, Any], refresh: bool = False) -> dict[str, Any]:
         metadata = track["metadata"]
         fingerprint = lyrics_fingerprint(metadata, track["durationMs"])
-        current = self.database.get_lyrics(track["chatId"], track["messageId"])
+        current = await asyncio.to_thread(
+            self.database.get_lyrics, track["chatId"], track["messageId"]
+        )
         if current and current["kind"] == "manual" and not refresh:
             return current
         if current and not refresh and current["queryFingerprint"] == fingerprint:
@@ -314,7 +327,8 @@ class ExternalServices:
         title = str(metadata.get("title") or "").strip()
         artist = str(metadata.get("artist") or "").strip()
         if not title or not artist or normalize_text(artist) == "unknown artist":
-            return self.database.save_lyrics(
+            return await asyncio.to_thread(
+                self.database.save_lyrics,
                 track["chatId"],
                 track["messageId"],
                 kind="missing",
@@ -345,7 +359,8 @@ class ExternalServices:
         synced = payload.get("syncedLyrics") or ""
         plain = plain_lyrics(payload.get("plainLyrics") or "")
         lines = parse_lrc(synced, track["durationMs"]) if synced else []
-        return self.database.save_lyrics(
+        return await asyncio.to_thread(
+            self.database.save_lyrics,
             track["chatId"],
             track["messageId"],
             kind=kind,

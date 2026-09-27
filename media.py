@@ -148,7 +148,7 @@ class MediaCache:
 
     async def get_message_document(self, chat_id: str, message_id: str) -> tuple[Any, Any]:
         client = self.require_client()
-        track = self.database.get_track(chat_id, message_id)
+        track = await asyncio.to_thread(self.database.get_track, chat_id, message_id)
         if not track or not track["available"]:
             raise KeyError("Track is unavailable")
         key = track_key(chat_id, message_id)
@@ -165,7 +165,7 @@ class MediaCache:
         document = getattr(message, "document", None) if message else None
         if not document:
             self.document_cache.pop(key, None)
-            self.database.mark_unavailable(chat_id, [message_id])
+            await asyncio.to_thread(self.database.mark_unavailable, chat_id, [message_id])
             raise KeyError("Telegram media is no longer available")
         self.document_cache[key] = (time.monotonic() + 600, fingerprint, message, document)
         while len(self.document_cache) > 128:
@@ -307,13 +307,15 @@ class MediaCache:
             digest = media_digest(track["key"], fingerprint)
             temporary = self.media_directory / f"{digest}.part"
             destination = self.media_directory / f"{digest}.audio"
-            stale_entry = self.database.get_media_cache(track["key"])
+            stale_entry = await asyncio.to_thread(self.database.get_media_cache, track["key"])
             if destination.is_file() and destination.stat().st_size == expected_size:
                 os.chmod(destination, 0o600)
                 if stale_entry and stale_entry["path"] != destination.name:
                     if stale := self._cache_path(stale_entry["path"]):
                         stale.unlink(missing_ok=True)
-                self.database.save_media_cache(track["key"], fingerprint, destination.name, expected_size)
+                await asyncio.to_thread(
+                    self.database.save_media_cache, track["key"], fingerprint, destination.name, expected_size
+                )
                 return destination
             destination.unlink(missing_ok=True)
             offset = temporary.stat().st_size if temporary.is_file() else 0
@@ -328,7 +330,11 @@ class MediaCache:
                 with temporary.open("ab") as output:
                     os.chmod(temporary, 0o600)
                     async for chunk in self.iter_media(document, offset, expected_size - offset):
-                        output.write(chunk)
+                        # ponytail: one thread hop per MEDIA_CHUNK_SIZE block. A plain write here
+                        # blocks the loop that is streaming every other track, and this is the
+                        # path that runs during prefetch. If the hop ever shows in a profile, the
+                        # escape hatch is one writer task fed by a queue instead of a hop per chunk.
+                        await asyncio.to_thread(output.write, chunk)
             if temporary.stat().st_size != expected_size:
                 raise RuntimeError("Telegram media download ended before the file was complete")
             temporary.replace(destination)
@@ -336,8 +342,12 @@ class MediaCache:
             if stale_entry and stale_entry["path"] != destination.name:
                 if stale := self._cache_path(stale_entry["path"]):
                     stale.unlink(missing_ok=True)
-            self.database.save_media_cache(
-                track["key"], fingerprint, destination.name, destination.stat().st_size
+            await asyncio.to_thread(
+                self.database.save_media_cache,
+                track["key"],
+                fingerprint,
+                destination.name,
+                destination.stat().st_size,
             )
             await self._evict_cache()
             return destination

@@ -255,25 +255,30 @@ class TelegramService:
         chat_id = str(event.chat_id or "")
         if not chat_id or chat_id not in self._watched_chat_ids:
             return
-        source = self.database.get_source(chat_id) if chat_id else None
+        source = await asyncio.to_thread(self.database.get_source, chat_id) if chat_id else None
         if not source or (
             not source["selected"] and source["kind"] not in {"channel", "bot"}
         ):
             return
         item = self._message_to_track(event.message, chat_id)
         if item:
-            self.database.upsert_tracks([item])
+            # Both calls take the single write connection. On the loop they stall every in-flight
+            # audio stream for the length of the write, and this fires on every new message in
+            # every watched channel.
+            await asyncio.to_thread(self.database.upsert_tracks, [item])
             if source["selected"]:
-                self.database.finish_sync(chat_id, int(event.message.id))
+                await asyncio.to_thread(self.database.finish_sync, chat_id, int(event.message.id))
 
     async def _on_deleted_message(self, event: events.MessageDeleted.Event) -> None:
         chat_id = str(event.chat_id or "")
         if not chat_id or chat_id not in self._watched_chat_ids:
             return
-        source = self.database.get_source(chat_id) if chat_id else None
+        source = await asyncio.to_thread(self.database.get_source, chat_id) if chat_id else None
         if source and (source["selected"] or source["kind"] in {"channel", "bot"}):
-            self.database.mark_unavailable(
-                chat_id, [str(value) for value in event.deleted_ids]
+            await asyncio.to_thread(
+                self.database.mark_unavailable,
+                chat_id,
+                [str(value) for value in event.deleted_ids],
             )
 
     async def _discard_flows(self) -> None:
@@ -590,10 +595,11 @@ class TelegramService:
                 if len(tracks) >= limit:
                     break
             for source in track_sources.values():
-                self.database.upsert_source(source, True)
-            self.database.upsert_tracks(tracks)
-            summaries = self.database.track_summaries(
-                [track_key(item["chatId"], item["messageId"]) for item in tracks]
+                await asyncio.to_thread(self.database.upsert_source, source, True)
+            await asyncio.to_thread(self.database.upsert_tracks, tracks)
+            summaries = await asyncio.to_thread(
+                self.database.track_summaries,
+                [track_key(item["chatId"], item["messageId"]) for item in tracks],
             )
             needle = normalize_text(cleaned)
             source_matches: list[dict[str, Any]] = []
@@ -616,7 +622,7 @@ class TelegramService:
                     "trackCount": int(existing.get("trackCount", 0)),
                     "avatarUrl": f"/api/sources/{dialog.id}/avatar",
                 }
-                self.database.upsert_source(source, True)
+                await asyncio.to_thread(self.database.upsert_source, source, True)
                 source_matches.append(source)
                 if len(source_matches) >= 10:
                     break
@@ -756,19 +762,26 @@ class TelegramService:
                         self.database.upsert_tracks, list(items.values())
                     )
                     if full and not temporary:
-                        self.database.mark_missing_unavailable(chat_id, seen)
+                        await asyncio.to_thread(
+                            self.database.mark_missing_unavailable, chat_id, seen
+                        )
                     highest = max(highest_scanned, minimum)
-                    self.database.finish_sync(chat_id, highest)
-                    return self.database.get_source(chat_id) or source
+                    await asyncio.to_thread(self.database.finish_sync, chat_id, highest)
+                    return await asyncio.to_thread(self.database.get_source, chat_id) or source
                 except asyncio.CancelledError:
                     # Keep the tracks we already read, but do NOT advance lastMessageId.
                     # iter_messages walks newest to oldest, so highest_scanned is the newest
                     # id after the very first message; persisting it here would make the next
                     # incremental sync skip every older message we never got to.
+                    # Deliberately not a to_thread hop: awaiting inside a cancellation handler can
+                    # raise a second CancelledError before the write is scheduled, which would lose
+                    # the partial progress this line exists to save. One batch of <=100 rows on the
+                    # loop, once, while the job is already being torn down, is the cheaper risk.
                     self.database.upsert_tracks(list(items.values()))
                     raise
                 except Exception as error:
-                    self.database.finish_sync(
+                    await asyncio.to_thread(
+                        self.database.finish_sync,
                         chat_id,
                         int(source["lastMessageId"] or 0),
                         self._friendly_sync_error(error),
@@ -912,7 +925,7 @@ class TelegramService:
         self, chat_id: str, message_id: str, quality: str = "default"
     ) -> bytes | None:
         client = self.require_client()
-        track = self.database.get_track(chat_id, message_id)
+        track = await asyncio.to_thread(self.database.get_track, chat_id, message_id)
         if not track or not track["available"]:
             raise KeyError("Track is unavailable")
         key_digest = hashlib.sha256(track["key"].encode()).hexdigest()[:20]
@@ -996,14 +1009,18 @@ class TelegramService:
         client = self.require_client()
         for source in sources:
             chat_id = source["chatId"]
-            cached = self.database.cache_get(f"source-count:{chat_id}")
+            cached = await asyncio.to_thread(
+                self.database.cache_get, f"source-count:{chat_id}"
+            )
             if cached is None:
                 entity = await client.get_entity(int(chat_id))
                 result = await client.get_messages(
                     entity, limit=0, filter=InputMessagesFilterMusic()
                 )
                 cached = int(getattr(result, "total", 0))
-                self.database.cache_set(f"source-count:{chat_id}", cached, 600)
+                await asyncio.to_thread(
+                    self.database.cache_set, f"source-count:{chat_id}", cached, 600
+                )
             job.result[chat_id] = int(cached)
             job.processed += 1
 
@@ -1077,7 +1094,7 @@ class TelegramService:
     async def _run_prefetch(self, job: BackgroundJob, keys: list[str]) -> None:
         async def _prefetch_one(key):
             chat_id, message_id = key.split(":", 1)
-            track = self.database.get_track(chat_id, message_id)
+            track = await asyncio.to_thread(self.database.get_track, chat_id, message_id)
             if not track or not track["available"]:
                 return "unavailable"
             if self.media.cached_media(track):

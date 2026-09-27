@@ -595,7 +595,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.post("/api/auth/login")
     async def auth_login(request: Request, body: LoginBody) -> Response:
         store = database(request)
-        encoded = store.get_password_hash()
+        encoded = await asyncio.to_thread(store.get_password_hash)
         if not encoded:
             return JSONResponse({"ok": True, "passwordEnabled": False})
         client = request.client.host if request.client else "unknown"
@@ -604,7 +604,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 {"error": {"code": "rate_limited", "message": "Too many attempts. Wait a minute and try again.", "retryable": True}},
                 status_code=429,
             )
-        if not verify_password(body.password, encoded):
+        # Password hashing is the most CPU-expensive thing this app does per request; on the loop
+        # it freezes every streaming track for the length of the verify.
+        if not await asyncio.to_thread(verify_password, body.password, encoded):
             _record_login_failure(client)
             LOGGER.warning("Failed sign-in attempt from %s", client)
             return JSONResponse(
@@ -613,12 +615,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         _clear_login_failures(client)
         response = JSONResponse({"ok": True, "passwordEnabled": True})
-        _set_session_cookie(response, store.create_session(), request)
+        _set_session_cookie(response, await asyncio.to_thread(store.create_session), request)
         return response
 
     @application.post("/api/auth/logout")
     async def auth_logout(request: Request) -> Response:
-        database(request).delete_session(request.cookies.get(SESSION_COOKIE, ""))
+        await asyncio.to_thread(
+            database(request).delete_session, request.cookies.get(SESSION_COOKIE, "")
+        )
         response = JSONResponse({"ok": True})
         response.delete_cookie(SESSION_COOKIE, path="/")
         return response
@@ -626,31 +630,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.post("/api/auth/password")
     async def auth_set_password(request: Request, body: PasswordBody) -> Response:
         store = database(request)
-        existing = store.get_password_hash()
-        if existing and not verify_password(body.current, existing):
+        existing = await asyncio.to_thread(store.get_password_hash)
+        if existing and not await asyncio.to_thread(verify_password, body.current, existing):
             return JSONResponse(
                 {"error": {"code": "unauthorized", "message": "That current password is incorrect", "retryable": False}},
                 status_code=401,
             )
-        store.set_password(body.password)
+        # Hashing a fresh password is the slow path of the slowest route in the app: it used to
+        # run twice on the loop (verify + hash) while every audio stream waited.
+        await asyncio.to_thread(store.set_password, body.password)
         # set_password revokes every session, including this one; re-issue so the
         # caller who just set the password is not immediately locked out.
         response = JSONResponse({"ok": True, "passwordEnabled": True})
-        _set_session_cookie(response, store.create_session(), request)
+        _set_session_cookie(response, await asyncio.to_thread(store.create_session), request)
         return response
 
     @application.post("/api/auth/password/disable")
     async def auth_disable_password(request: Request, body: PasswordDisableBody) -> Response:
         store = database(request)
-        existing = store.get_password_hash()
+        existing = await asyncio.to_thread(store.get_password_hash)
         if not existing:
             return JSONResponse({"ok": True, "passwordEnabled": False})
-        if not verify_password(body.current, existing):
+        if not await asyncio.to_thread(verify_password, body.current, existing):
             return JSONResponse(
                 {"error": {"code": "unauthorized", "message": "That password is incorrect", "retryable": False}},
                 status_code=401,
             )
-        store.clear_password()
+        await asyncio.to_thread(store.clear_password)
         response = JSONResponse({"ok": True, "passwordEnabled": False})
         response.delete_cookie(SESSION_COOKIE, path="/")
         return response
@@ -1056,7 +1062,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.delete("/api/cache")
     async def cache_clear(request: Request) -> dict[str, int]:
-        return telegram(request).clear_media_cache()
+        # Walks and deletes every cached audio file: the only media-cache route that was left on
+        # the loop, three lines below cache_status which wraps itself.
+        return await asyncio.to_thread(telegram(request).clear_media_cache)
 
     return application
 
