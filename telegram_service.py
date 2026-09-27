@@ -1058,7 +1058,12 @@ class TelegramService:
             # A different selection replaces the running prefetch; the runner owns the cancel.
             self.jobs.cancel("prefetch")
         self.prefetch_order = selected
-        self.prefetch_keys = set(selected)
+        # MediaCache holds THIS set by reference (see media.py: "the service owns the set"), and
+        # eviction skips whatever is in it. Rebinding here handed the service a fresh set and left
+        # the cache protecting the original empty one, so a file mid-prefetch could be evicted while
+        # it was still being written. Update in place to keep the shared identity honest.
+        self.prefetch_keys.clear()
+        self.prefetch_keys.update(selected)
         job = BackgroundJob(secrets.token_urlsafe(12), "prefetch", result={})
         if not selected:
             job.state = "complete"

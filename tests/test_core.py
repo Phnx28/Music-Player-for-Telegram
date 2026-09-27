@@ -1441,3 +1441,33 @@ class ArtworkEnrichmentTests(unittest.TestCase):
         self.assertFalse(database.get_settings()["autoArtwork"])
         with self.assertRaises(ValueError):
             database.save_settings({"autoArtwork": "yes"})
+
+
+class PrefetchEvictionProtectionTests(unittest.IsolatedAsyncioTestCase):
+    """Issue #2. The media cache is handed the service's prefetch key set *by reference*, and the
+    eviction pass skips every key in it. start_prefetch used to rebind the attribute to a new set,
+    so the cache kept watching the original empty one and evicted files that were mid-prefetch."""
+
+    def service(self, directory: str) -> TelegramService:
+        return TelegramService(
+            Database(Path(directory) / "library.sqlite3"),
+            api_id=1,
+            api_hash="test",
+            encryption_key=Fernet.generate_key().decode(),
+            data_directory=Path(directory),
+        )
+
+    async def test_the_set_eviction_reads_is_the_set_prefetch_fills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = self.service(directory)
+            service.database.save_settings({"prefetchCount": 3})
+            watched = service.media.protected_keys
+            service.start_prefetch(["1:10", "1:11"])
+            self.assertIs(watched, service.prefetch_keys)
+            self.assertEqual({"1:10", "1:11"}, watched)
+            # A different selection replaces the running prefetch and must reprotect, not rebind.
+            service.start_prefetch(["1:12"])
+            self.assertEqual({"1:12"}, watched)
+            service.clear_media_cache()
+            self.assertEqual(set(), watched)
+            await service.jobs.cancel_all()
