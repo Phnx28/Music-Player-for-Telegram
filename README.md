@@ -19,7 +19,9 @@ A fun side project, not a product. Single user.
 > **Security first:** the player binds to `127.0.0.1` with no password by default — safe on a
 > personal machine, unsafe the moment it is reachable from a network. Anyone who reaches this
 > app is logged into **your** Telegram account. Set a password and bind to `0.0.0.0` only
-> behind a VPN or a reverse proxy with TLS. See [Security](#security).
+> behind a VPN or a reverse proxy with TLS. **Sign out** in Settings keeps the library you
+> already synced and revokes only the browser session — clearing your sources is the choice
+> that erases tracks, play counts and the media cache. See [Security](#security).
 
 ## What it does
 

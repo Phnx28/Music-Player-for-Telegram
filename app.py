@@ -688,6 +688,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def telegram_password(request: Request, body: TelegramPasswordBody) -> dict[str, Any]:
         return await telegram(request).submit_password(body.flowId, body.password)
 
+    @application.post("/api/telegram/logout")
+    async def telegram_logout(request: Request) -> dict[str, bool]:
+        # Non-destructive sign-out: keeps the indexed library, likes, lyrics, metadata edits and
+        # cached audio. The frontend button that promises exactly that lived without this route
+        # and answered 404, leaving DELETE /api/telegram/session (which clears sources and the
+        # media cache) as the only sign-out that worked.
+        await telegram(request).logout_account()
+        return {"ok": True}
+
     @application.delete("/api/telegram/session")
     async def telegram_disconnect(request: Request) -> dict[str, bool]:
         await telegram(request).disconnect_account()

@@ -409,3 +409,38 @@ class EnrichRouteTests(AppTestCase):
         final = self.client.get(f"/api/jobs/{job['jobId']}").json()
         self.assertEqual(final["state"], "complete")
         self.assertEqual(final["result"], {"added": 3, "missed": 1, "skipped": None})
+
+
+class TelegramSignOutRouteTests(AppTestCase):
+    """Two sign-outs, two meanings, and for a long time only one of them existed.
+
+    The settings dialog offers "Log out" (keep the library) and "Disconnect" (clear it). Only
+    DELETE /api/telegram/session was ever registered, so the safe button answered 404 and the
+    destructive one was the only sign-out that completed. These pin both routes and, more
+    importantly, which one is allowed to touch the library.
+    """
+
+    SAME_ORIGIN = {"sec-fetch-site": "same-origin"}
+
+    def seed(self) -> None:
+        self.database.set_account("42", "Tester", b"encrypted-session-bytes")
+        self.database.upsert_source({"chatId": "1", "kind": "channel", "title": "Music"})
+
+    def test_logout_answers_instead_of_404(self) -> None:
+        self.seed()
+        response = self.client.post("/api/telegram/logout", headers=self.SAME_ORIGIN)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"ok": True})
+
+    def test_logout_drops_the_account_and_keeps_the_library(self) -> None:
+        self.seed()
+        self.client.post("/api/telegram/logout", headers=self.SAME_ORIGIN)
+        self.assertIsNone(self.database.get_account())
+        self.assertEqual([source["chatId"] for source in self.database.list_sources()], ["1"])
+
+    def test_disconnect_still_clears_the_library(self) -> None:
+        self.seed()
+        response = self.client.delete("/api/telegram/session", headers=self.SAME_ORIGIN)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.database.get_account())
+        self.assertEqual(self.database.list_sources(), [])
