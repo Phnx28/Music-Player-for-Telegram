@@ -1202,7 +1202,7 @@ function renderSources() {
 	const temporary =
 		state.temporarySource &&
 		!state.sources.some((item) => item.chatId === state.temporarySource.chatId)
-			? `<div class="source-link source-entry temporary-source ${state.source === state.temporarySource.chatId ? "active" : ""}" data-temporary-source="${state.temporarySource.chatId}" role="button" tabindex="0" title="${escapeHtml(state.temporarySource.title)}">${avatarMarkup(state.temporarySource)}<span class="source-copy"><strong>${escapeHtml(state.temporarySource.title)}</strong><small>Temporary · current track</small></span><span class="source-count">Live</span></div>`
+			? `<div class="source-link source-entry temporary-source ${state.source === state.temporarySource.chatId ? "active" : ""}" data-temporary-source="${escapeAttr(state.temporarySource.chatId)}" role="button" tabindex="0" title="${escapeAttr(state.temporarySource.title)}">${avatarMarkup(state.temporarySource)}<span class="source-copy"><strong>${escapeHtml(state.temporarySource.title)}</strong><small>Temporary · current track</small></span><span class="source-count">Live</span></div>`
 			: "";
 	$("source-list").innerHTML =
 		temporary +
@@ -1210,11 +1210,11 @@ function renderSources() {
 			.map((source) => {
 				const draggable =
 					$("sidebar-sort").value === "custom" && !state.bulk && !source.pinnedAt;
-				return `<div class="source-link source-entry ${!state.likedMode && source.chatId === state.source ? "active" : ""}${source.pinnedAt ? " pinned" : ""}" data-source="${source.chatId}" role="button" tabindex="0" title="${escapeHtml(source.title)}" draggable="${draggable}"${!state.likedMode && source.chatId === state.source ? ' aria-current="page"' : ""}>
-    ${state.bulk ? `<input class="source-select" type="checkbox" data-bulk-source="${source.chatId}" ${state.selectedSources.has(source.chatId) ? "checked" : ""} aria-label="Select ${escapeHtml(source.title)}">` : avatarMarkup(source)}
+				return `<div class="source-link source-entry ${!state.likedMode && source.chatId === state.source ? "active" : ""}${source.pinnedAt ? " pinned" : ""}" data-source="${escapeAttr(source.chatId)}" role="button" tabindex="0" title="${escapeAttr(source.title)}" draggable="${draggable}"${!state.likedMode && source.chatId === state.source ? ' aria-current="page"' : ""}>
+    ${state.bulk ? `<input class="source-select" type="checkbox" data-bulk-source="${escapeAttr(source.chatId)}" ${state.selectedSources.has(source.chatId) ? "checked" : ""} aria-label="Select ${escapeAttr(source.title)}">` : avatarMarkup(source)}
     <span class="source-copy"><strong>${source.pinnedAt ? `<span class="source-pin-mark" aria-hidden="true">${icon("pin")}</span>` : ""}${escapeHtml(source.title)}</strong><small>${escapeHtml(sourceKindLabel(source.kind))}${state.syncingIds.has(source.chatId) ? `<span class="source-sync-spin" aria-label="Syncing" role="img"></span>` : source.syncError ? `<span class="source-error-dot" role="img" aria-label="Sync problem: ${escapeAttr(source.syncError)}" title="${escapeAttr(source.syncError)}"></span>` : ""}</small></span>
     <span class="source-count">${source.trackCount.toLocaleString()}</span>
-    ${state.bulk ? "" : `<button class="icon-button source-menu" type="button" data-source-menu="${source.chatId}" aria-label="Actions for ${escapeHtml(source.title)}">${icon("more")}</button>`}
+    ${state.bulk ? "" : `<button class="icon-button source-menu" type="button" data-source-menu="${escapeAttr(source.chatId)}" aria-label="Actions for ${escapeAttr(source.title)}">${icon("more")}</button>`}
   </div>`;
 			})
 			.join("");
@@ -1274,9 +1274,9 @@ function renderTrackRow(track, position = 0) {
 	const playing = track.key === state.current?.key;
 	const liked = trackLikedState(track.key);
 	const now = Math.floor(Date.now() / 1000);
-	return `<article class="track-row ${playing ? "current" : ""}" data-track-key="${escapeHtml(track.key)}" data-track-index="${position}" tabindex="${position === state.rowFocusIndex ? "0" : "-1"}">
+	return `<article class="track-row ${playing ? "current" : ""}" data-track-key="${escapeAttr(track.key)}" data-track-index="${position}" tabindex="${position === state.rowFocusIndex ? "0" : "-1"}">
     <span class="track-ordinal utility">${playing ? `<span class="playing-mark" aria-label="Now playing"></span>` : ordinal(position + 1, state.totalTracks)}</span>
-    <button class="track-main" type="button" data-play-key="${escapeHtml(track.key)}">
+    <button class="track-main" type="button" data-play-key="${escapeAttr(track.key)}">
       <span class="mini-art-wrap"><img class="mini-art row-art" data-src="${mediaUrl(track)}?v=${encodeURIComponent(track.artworkVersion || "telegram")}" alt=""><span class="art-placeholder mini"><span></span></span><span class="track-play-overlay">${icon(playing && !audio.paused ? "pause" : "play-filled")}</span></span>
       <span class="track-copy"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Unknown artist")}</small></span>
     </button>
@@ -1284,9 +1284,9 @@ function renderTrackRow(track, position = 0) {
     <span class="track-posted utility">${escapeHtml(formatPostedDate(track.sentAt, now))}</span>
     <span class="track-duration utility">${formatTime(track.durationMs / 1000)}</span>
     <span class="track-row-actions">
-      <button class="icon-button row-like ${liked ? "active" : ""}" type="button" data-row-like-key="${escapeHtml(track.key)}" aria-pressed="${liked}" aria-label="${liked ? "Unlike" : "Like"} ${escapeHtml(track.title)}">${icon(liked ? "heart-filled" : "heart")}</button>
+      <button class="icon-button row-like ${liked ? "active" : ""}" type="button" data-row-like-key="${escapeAttr(track.key)}" aria-pressed="${liked}" aria-label="${liked ? "Unlike" : "Like"} ${escapeAttr(track.title)}">${icon(liked ? "heart-filled" : "heart")}</button>
     </span>
-    <button class="icon-button row-menu" type="button" data-track-menu="${escapeHtml(track.key)}" aria-label="Actions for ${escapeHtml(track.title)}">${icon("more")}</button>
+    <button class="icon-button row-menu" type="button" data-track-menu="${escapeAttr(track.key)}" aria-label="Actions for ${escapeAttr(track.title)}">${icon("more")}</button>
   </article>`;
 }
 
@@ -1722,10 +1722,10 @@ function renderGlobalSearch(message = "") {
 			? `First ${found} results`
 			: `${found} ${found === 1 ? "result" : "results"}`;
 	$("global-source-results").innerHTML = state.globalSources.length
-		? `<h3>Telegram sources</h3>${state.globalSources.map((source) => `<button class="global-result" type="button" data-global-source="${source.chatId}"><span class="result-art-wrap">${avatarMarkup(source)}</span><span class="track-copy"><strong>${escapeHtml(source.title)}</strong><small><span class="source-kind">${escapeHtml(sourceKindLabel(source.kind))}</span>${source.trackCount ? ` · <span class="source-count">${source.trackCount.toLocaleString()} known tracks</span>` : ""}</small></span><span class="result-provenance">${source.selected ? "In your library" : "On Telegram"}</span><span class="track-duration utility"></span></button>`).join("")}`
+		? `<h3>Telegram sources</h3>${state.globalSources.map((source) => `<button class="global-result" type="button" data-global-source="${escapeAttr(source.chatId)}"><span class="result-art-wrap">${avatarMarkup(source)}</span><span class="track-copy"><strong>${escapeHtml(source.title)}</strong><small><span class="source-kind">${escapeHtml(sourceKindLabel(source.kind))}</span>${source.trackCount ? ` · <span class="source-count">${source.trackCount.toLocaleString()} known tracks</span>` : ""}</small></span><span class="result-provenance">${source.selected ? "In your library" : "On Telegram"}</span><span class="track-duration utility"></span></button>`).join("")}`
 		: "";
 	$("global-track-results").innerHTML = state.globalTracks.length
-		? `<h3>Tracks</h3>${state.globalTracks.map((track) => `<button class="global-result" type="button" data-global-track="${escapeHtml(track.key)}"><span class="result-art-wrap"><img class="row-art" src="${mediaUrl(track)}?v=${encodeURIComponent(track.artworkVersion || "telegram")}" alt="" loading="lazy"></span><span class="track-copy"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Unknown artist")} · ${escapeHtml(track.source.title)}</small></span><span class="result-provenance">${track.source.selected ? "In your library" : "On Telegram"}</span><span class="track-duration utility">${formatTime(track.durationMs / 1000)}</span></button>`).join("")}`
+		? `<h3>Tracks</h3>${state.globalTracks.map((track) => `<button class="global-result" type="button" data-global-track="${escapeAttr(track.key)}"><span class="result-art-wrap"><img class="row-art" src="${mediaUrl(track)}?v=${encodeURIComponent(track.artworkVersion || "telegram")}" alt="" loading="lazy"></span><span class="track-copy"><strong>${escapeHtml(track.title)}</strong><small>${escapeHtml(track.artist || "Unknown artist")} · ${escapeHtml(track.source.title)}</small></span><span class="result-provenance">${track.source.selected ? "In your library" : "On Telegram"}</span><span class="track-duration utility">${formatTime(track.durationMs / 1000)}</span></button>`).join("")}`
 		: "";
 	const empty = $("global-search-empty");
 	empty.hidden =
@@ -2332,7 +2332,7 @@ function renderQueue({ followCurrent = false } = {}) {
 						? "Playing"
 						: "";
 			const cacheState = state.cacheStates[key] || "";
-			return `<div class="queue-row ${index < state.queueIndex ? "played" : ""} ${index === state.queueIndex ? "current" : ""}" draggable="${index > state.queueIndex}" data-queue-index="${index}" data-queue-key="${escapeHtml(key)}"><button class="queue-copy" type="button" data-queue-play="${index}">${section ? `<span class="queue-state">${section}</span>` : ""}<strong>${escapeHtml(title)}</strong><small>${escapeHtml(artist)}</small></button><span>${index > state.queueIndex ? `${cacheState ? `<span class="cache-state ${cacheState}">${escapeHtml(cacheState)}</span>` : ""}<button class="icon-button" type="button" data-remove-queue="${index}" aria-label="Remove from queue">${icon("close")}</button>` : ""}</span></div>`;
+			return `<div class="queue-row ${index < state.queueIndex ? "played" : ""} ${index === state.queueIndex ? "current" : ""}" draggable="${index > state.queueIndex}" data-queue-index="${index}" data-queue-key="${escapeAttr(key)}"><button class="queue-copy" type="button" data-queue-play="${index}">${section ? `<span class="queue-state">${section}</span>` : ""}<strong>${escapeHtml(title)}</strong><small>${escapeHtml(artist)}</small></button><span>${index > state.queueIndex ? `${cacheState ? `<span class="cache-state ${cacheState}">${escapeHtml(cacheState)}</span>` : ""}<button class="icon-button" type="button" data-remove-queue="${index}" aria-label="Remove from queue">${icon("close")}</button>` : ""}</span></div>`;
 		})
 		.join("");
 	// Rows or the empty state, never both: the old form concatenated them, so a one-track queue
@@ -2552,7 +2552,7 @@ function renderDiscovered() {
       // ponytail: counted-and-empty is indistinguishable from uncounted here; needs a real "counted" flag in the discover payload to separate them.
       const action = item.selected ? "Remove" : "Add";
       const direction = item.selected ? "from" : "to";
-      return `<label class="discover-row ${item.pending ? "pending" : ""}"${item.pending ? ' aria-busy="true"' : ""}><img class="source-avatar" src="${item.avatarUrl}" data-avatar-fallback="${escapeHtml(initials(item.title))}" alt="" loading="lazy"><span class="discover-copy"><strong dir="auto">${escapeHtml(item.title)}</strong><small dir="ltr">${escapeHtml(sourceKindLabel(item.kind))} · ${counted === null ? "—" : `${counted.toLocaleString()} music files`}</small></span><input type="checkbox" data-chat="${item.chatId}" ${item.selected ? "checked" : ""}${item.pending ? " disabled" : ""} aria-label="${action} ${escapeAttr(item.title)} ${direction} library"></label>`;
+      return `<label class="discover-row ${item.pending ? "pending" : ""}"${item.pending ? ' aria-busy="true"' : ""}><img class="source-avatar" src="${escapeAttr(item.avatarUrl)}" data-avatar-fallback="${escapeAttr(initials(item.title))}" alt="" loading="lazy"><span class="discover-copy"><strong dir="auto">${escapeHtml(item.title)}</strong><small dir="ltr">${escapeHtml(sourceKindLabel(item.kind))} · ${counted === null ? "—" : `${counted.toLocaleString()} music files`}</small></span><input type="checkbox" data-chat="${escapeAttr(item.chatId)}" ${item.selected ? "checked" : ""}${item.pending ? " disabled" : ""} aria-label="${action} ${escapeAttr(item.title)} ${direction} library"></label>`;
     }).join("")}</section>`;
   }).join("") || `<p id="discover-empty" class="small-copy">${escapeHtml(emptyCopy)}</p>`;
 }
@@ -2797,7 +2797,7 @@ async function fetchMetadata() {
     $("candidate-list").innerHTML = candidates.map((item) => {
       const differences = candidateMetadataDifferences(item, current);
       const confidence = Number(item.score) < 100 ? `<span class="candidate-confidence utility">${escapeHtml(item.score)}% match</span>` : "";
-      return `<article class="candidate-row">${item.coverUrl ? `<img class="candidate-cover" src="${mediaUrl(state.editing, `metadata/candidates/${encodeURIComponent(item.id)}/cover`)}" alt="" loading="lazy">` : '<div class="candidate-cover art-placeholder"><span></span></div>'}<div class="candidate-copy"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.artist)} · ${escapeHtml(item.album || "Single")} ${item.year || ""}</span>${candidateDifferenceMarkup(differences)}${confidence}</div><button class="button" type="button" data-candidate="${escapeHtml(item.id)}">Use match</button></article>`;
+      return `<article class="candidate-row">${item.coverUrl ? `<img class="candidate-cover" src="${mediaUrl(state.editing, `metadata/candidates/${encodeURIComponent(item.id)}/cover`)}" alt="" loading="lazy">` : '<div class="candidate-cover art-placeholder"><span></span></div>'}<div class="candidate-copy"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.artist)} · ${escapeHtml(item.album || "Single")} ${item.year || ""}</span>${candidateDifferenceMarkup(differences)}${confidence}</div><button class="button" type="button" data-candidate="${escapeAttr(item.id)}">Use match</button></article>`;
     }).join("") || '<p class="small-copy">No close matches found.</p>';
     $("metadata-status").textContent = candidates.length ? `${candidates.length} matches found.` : "No close matches found.";
     button.textContent = "Refresh matches";
@@ -3003,7 +3003,7 @@ function openMenu(actions, x, y) {
   if (menu.parentElement !== menuHost) menuHost.append(menu);
   menu.innerHTML = actions.map((item, index) => item.separator
     ? '<hr class="menu-separator">'
-    : `<button class="${item.danger ? "danger" : ""}" type="button" role="${typeof item.checked === "boolean" ? "menuitemradio" : "menuitem"}"${typeof item.checked === "boolean" ? ` aria-checked="${item.checked}" aria-label="${escapeHtml(item.label)}"` : ""} data-menu-index="${index}">${item.checked ? "✓ " : ""}${escapeHtml(item.label)}</button>`
+    : `<button class="${item.danger ? "danger" : ""}" type="button" role="${typeof item.checked === "boolean" ? "menuitemradio" : "menuitem"}"${typeof item.checked === "boolean" ? ` aria-checked="${item.checked}" aria-label="${escapeAttr(item.label)}"` : ""} data-menu-index="${index}">${item.checked ? "✓ " : ""}${escapeHtml(item.label)}</button>`
   ).join("");
   // Re-opening while the previous menu is still fading would inherit the exit state.
   clearTimeout(menuCloseTimer); menu.classList.remove("is-leaving");
@@ -3396,7 +3396,7 @@ function renderFrequentContacts() {
 	$("frequent-list").innerHTML = frequent
 		.map(
 			(contact) =>
-				`<button class="frequent-contact" type="button" data-contact="${contact.id}" title="${escapeHtml(contact.name)}"><img class="source-avatar" src="${contact.avatarUrl}" data-avatar-fallback="${escapeHtml(initials(contact.name))}" alt="" loading="lazy"><span class="frequent-name">${escapeHtml(contact.name)}</span></button>`,
+				`<button class="frequent-contact" type="button" data-contact="${escapeAttr(contact.id)}" title="${escapeAttr(contact.name)}"><img class="source-avatar" src="${escapeAttr(contact.avatarUrl)}" data-avatar-fallback="${escapeAttr(initials(contact.name))}" alt="" loading="lazy"><span class="frequent-name">${escapeHtml(contact.name)}</span></button>`,
 		)
 		.join("");
 }
@@ -3417,7 +3417,7 @@ function renderContacts() {
 		contacts
 			.map(
 				(contact) =>
-					`<button class="contact-row" type="button" data-contact="${contact.id}"><img class="source-avatar" src="${contact.avatarUrl}" data-avatar-fallback="${escapeHtml(initials(contact.name))}" alt="" loading="lazy"><span><strong>${escapeHtml(contact.name)}</strong>${
+					`<button class="contact-row" type="button" data-contact="${escapeAttr(contact.id)}"><img class="source-avatar" src="${escapeAttr(contact.avatarUrl)}" data-avatar-fallback="${escapeAttr(initials(contact.name))}" alt="" loading="lazy"><span><strong>${escapeHtml(contact.name)}</strong>${
 						contact.username ? `<small>@${escapeHtml(contact.username)}</small>` : ""
 					}</span></button>`,
 			)
